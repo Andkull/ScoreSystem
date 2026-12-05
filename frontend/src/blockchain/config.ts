@@ -1,4 +1,4 @@
-import { defineChain, getAddress, isAddress, type Address, type Chain } from 'viem';
+import { getAddress, isAddress, type Address, type Chain } from 'viem';
 import { anvil, sepolia } from 'viem/chains';
 
 // Pure parsing, with no import.meta: vite.config.ts imports this file to
@@ -20,34 +20,42 @@ export type ChainConfig = Readonly<{
 
 type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
 
-const MAINNET_CHAIN_ID = 1;
-
-// Mainnet is left out on purpose and rejected in parseChainId: this app only
-// targets a local chain or a testnet.
-const knownChains: readonly Chain[] = [anvil, sepolia];
+// An allowlist: this app only targets a local chain or a testnet, and any
+// other chain may hold real value. Add a testnet here to support it.
+const supportedChains: readonly Chain[] = [anvil, sepolia];
+const supportedIds = supportedChains.map((chain) => chain.id).join(', ');
 
 function parseChainId(value: string | undefined): Parsed<number> {
-  // Digits only: Number() alone would accept '1e3', ' 1' or '0x1'.
-  const chainId = value !== undefined && /^\d+$/.test(value) ? Number(value) : NaN;
-  if (chainId === MAINNET_CHAIN_ID) {
+  // Digits only, no leading zero: Number() alone would accept '1e3', ' 1',
+  // '0x1' or '031337', and '031337' would not match the Anvil defaults.
+  const chainId = value !== undefined && /^[1-9]\d*$/.test(value) ? Number(value) : NaN;
+  if (!Number.isSafeInteger(chainId)) {
     return {
       ok: false,
-      error: 'VITE_CHAIN_ID 1 is Ethereum mainnet, which this app does not support',
+      error: `VITE_CHAIN_ID must be a positive integer, got ${JSON.stringify(value)}`,
     };
   }
-  if (Number.isSafeInteger(chainId) && chainId > 0) {
-    return { ok: true, value: chainId };
+  if (!supportedChains.some((chain) => chain.id === chainId)) {
+    return {
+      ok: false,
+      error: `VITE_CHAIN_ID ${chainId} is not supported; use one of ${supportedIds} (a local chain or a testnet)`,
+    };
   }
-  return {
-    ok: false,
-    error: `VITE_CHAIN_ID must be a positive integer, got ${JSON.stringify(value)}`,
-  };
+  return { ok: true, value: chainId };
 }
 
 function parseRpcUrl(value: string | undefined): Parsed<string> {
+  // Never echo the value itself: a rejected URL may carry a password or an
+  // API key, and build logs can be public. Protocol and host are enough.
+  const shown =
+    value === undefined
+      ? 'nothing'
+      : URL.canParse(value)
+        ? `a URL for ${new URL(value).protocol}//${new URL(value).host}`
+        : 'a value that is not a URL';
   const fail = (reason: string): Parsed<string> => ({
     ok: false,
-    error: `VITE_RPC_URL ${reason}, got ${JSON.stringify(value)}`,
+    error: `VITE_RPC_URL ${reason}, got ${shown}`,
   });
 
   // URL() would trim surrounding whitespace, but viem gets the raw string.
@@ -77,18 +85,14 @@ function parseContractAddress(value: string | undefined): Parsed<Address> {
   };
 }
 
-function chainFor(chainId: number, rpcUrl: string): Chain {
-  // A known chain keeps viem's public RPC URLs in chain.rpcUrls. The clients
-  // in viem.ts use config.rpcUrl, so read that, not chain.rpcUrls.
-  return (
-    knownChains.find((chain) => chain.id === chainId) ??
-    defineChain({
-      id: chainId,
-      name: `Chain ${chainId}`,
-      nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
-      rpcUrls: { default: { http: [rpcUrl] } },
-    })
-  );
+function chainFor(chainId: number): Chain {
+  // parseChainId only lets supported chains through. chain.rpcUrls keeps
+  // viem's public RPC URLs; the clients in viem.ts use config.rpcUrl instead.
+  const chain = supportedChains.find((candidate) => candidate.id === chainId);
+  if (chain === undefined) {
+    throw new Error(`No chain definition for chain id ${chainId}`);
+  }
+  return chain;
 }
 
 /**
@@ -134,6 +138,6 @@ export function parseChainConfig(env: ChainEnv): ChainConfig {
     chainId: chainId.value,
     rpcUrl: rpcUrl.value,
     contractAddress: contractAddress.value,
-    chain: chainFor(chainId.value, rpcUrl.value),
+    chain: chainFor(chainId.value),
   });
 }

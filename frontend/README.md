@@ -10,7 +10,8 @@ npm run dev     # start the dev server at http://localhost:5173
 npm test        # run the tests once (Vitest + Testing Library)
 npm run test:watch  # re-run tests on change
 npm run lint    # ESLint
-VITE_CHAIN_ID=31337 npm run build   # typecheck and production build into dist/ (a build must name its chain)
+npm run build:local # typecheck and production build for a local Anvil node, into dist/
+npm run build   # same, for the chain named by VITE_CHAIN_ID (required)
 npm run preview # serve the production build
 npm run sync-abi    # regenerate src/blockchain/abi.ts after `forge build` in contracts/
 npm run sync-abi:check  # exit 1 if abi.ts no longer matches contracts/out/
@@ -43,7 +44,7 @@ src/
 
 ## Pointing at a different deployment
 
-The app reads three variables at build time. With none set, `npm run dev` talks to a fresh Anvil node, so it works out of the box. `npm run build` needs `VITE_CHAIN_ID` so a build never ships Anvil settings by accident: with `31337` the other two fall back to Anvil; any other chain must set all three. Ethereum mainnet (chain 1) is rejected.
+The app reads three variables at build time. With none set, `npm run dev` talks to a fresh Anvil node, so it works out of the box. `npm run build` needs `VITE_CHAIN_ID` so a build never ships Anvil settings by accident: with `31337` the other two fall back to Anvil; any other chain must set all three. `npm run build:local` builds for Anvil without setting anything. Only Anvil (31337) and Sepolia (11155111) are accepted; every other chain, mainnet included, is rejected (add a testnet in `src/blockchain/config.ts`).
 
 | Variable | Default | Rule |
 | --- | --- | --- |
@@ -60,5 +61,5 @@ Copy `.env.example` to `.env.local` and edit it. After a deploy, the address is 
 ```bash
 (cd ../contracts && forge build)
 npm run sync-abi   # rewrites src/blockchain/abi.ts from contracts/out/ScoreSystem.sol/ScoreSystem.json
-npm run build      # the typecheck flags any call that no longer matches the contract
+npm run build:local   # the typecheck flags any call that no longer matches the contract
 ```

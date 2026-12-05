@@ -36,14 +36,12 @@ describe('parseChainConfig', () => {
     expect(config.chain.name).toBe(anvil.name);
   });
 
-  it('describes a chain viem does not know by its id and RPC URL', () => {
-    const config = parseChainConfig({ ...validEnv, VITE_CHAIN_ID: '424242' });
-
-    expect(config.chain.id).toBe(424242);
-    expect(config.chain.name).toBe('Chain 424242');
-    expect(config.chain.rpcUrls.default.http).toEqual([
-      'https://rpc.sepolia.example',
-    ]);
+  // An allowlist, not a denylist: any chain other than Anvil or Sepolia may
+  // hold real value, so it is rejected (Base, Arbitrum, a custom chain...).
+  it.each(['8453', '42161', '137', '424242'])('rejects the chain %s', (chainId) => {
+    expect(() => parseChainConfig({ ...validEnv, VITE_CHAIN_ID: chainId })).toThrow(
+      /VITE_CHAIN_ID .*31337.*11155111/,
+    );
   });
 
   it('returns a frozen config', () => {
@@ -73,7 +71,7 @@ describe('parseChainConfig', () => {
     ).toThrow(/VITE_CONTRACT_ADDRESS/);
   });
 
-  it.each(['abc', '0', '-1', '1.5', '1e3', ' 1', '9007199254740993', '', undefined])(
+  it.each(['abc', '0', '-1', '1.5', '1e3', ' 1', '031337', '01', '9007199254740993', '', undefined])(
     'rejects the chain id %j',
     (chainId) => {
       expect(() =>
@@ -84,7 +82,7 @@ describe('parseChainConfig', () => {
 
   it('rejects Ethereum mainnet', () => {
     expect(() => parseChainConfig({ ...validEnv, VITE_CHAIN_ID: '1' })).toThrow(
-      /VITE_CHAIN_ID.*mainnet/,
+      /VITE_CHAIN_ID 1 is not supported/,
     );
   });
 
@@ -101,6 +99,18 @@ describe('parseChainConfig', () => {
   ])('rejects the RPC URL %j', (rpcUrl) => {
     expect(() => parseChainConfig({ ...validEnv, VITE_RPC_URL: rpcUrl })).toThrow(
       /VITE_RPC_URL/,
+    );
+  });
+
+  // A rejected URL may carry a key or a password; build logs can be public.
+  it.each([
+    'https://user:secret@rpc.example/v3/secret',
+    'ftp://rpc.example/secret',
+    'https://rpc.example/secret ',
+    'not a url secret',
+  ])('does not echo the rejected RPC URL %j', (rpcUrl) => {
+    expect(() => parseChainConfig({ ...validEnv, VITE_RPC_URL: rpcUrl })).toThrow(
+      /^(?![\s\S]*secret)[\s\S]*VITE_RPC_URL/,
     );
   });
 

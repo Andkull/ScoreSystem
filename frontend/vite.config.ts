@@ -13,15 +13,24 @@ const anvilDefaults = {
 
 // https://vite.dev/config/
 export default defineConfig(({ command, mode }) => {
-  // Tests always run against the defaults, whatever a local .env says.
+  // Vitest always runs against the defaults, whatever a local .env says.
+  // Keyed on Vitest itself, not on mode, so `vite build --mode test` still
+  // gets the build rule below.
   const loaded =
-    mode === 'test' ? {} : loadEnv(mode, import.meta.dirname, 'VITE_')
+    process.env.VITEST !== undefined ? {} : loadEnv(mode, import.meta.dirname, 'VITE_')
 
   // The dev server and tests fall back to Anvil. A build must name its chain
   // with VITE_CHAIN_ID, so it never ships Anvil settings by accident;
-  // VITE_CHAIN_ID=31337 then fills in the rest from the Anvil defaults.
-  const isBuild = command === 'build' && mode !== 'test'
-  const useDefaults = !isBuild || loaded.VITE_CHAIN_ID === anvilDefaults.VITE_CHAIN_ID
+  // VITE_CHAIN_ID=31337, or `npm run build:local` (mode anvil), then fills
+  // in the rest from the Anvil defaults.
+  // This build rule is separate from resolveChainEnv's own check (defaults
+  // only for their own chain): without it, a build with VITE_CHAIN_ID unset
+  // would be filled from the Anvil defaults.
+  const isBuild = command === 'build'
+  const useDefaults =
+    !isBuild ||
+    mode === 'anvil' ||
+    loaded.VITE_CHAIN_ID === anvilDefaults.VITE_CHAIN_ID
   const chainEnv = resolveChainEnv(loaded, useDefaults ? anvilDefaults : undefined)
 
   // Fail here, at startup or build time, rather than in the browser.
@@ -29,7 +38,7 @@ export default defineConfig(({ command, mode }) => {
     parseChainConfig(chainEnv)
   } catch (error) {
     const hint = isBuild
-      ? '\nA build needs VITE_CHAIN_ID (31337 for a local Anvil build) and, on any other chain, VITE_RPC_URL and VITE_CONTRACT_ADDRESS. See .env.example.'
+      ? '\nA build needs VITE_CHAIN_ID (or `npm run build:local` for a local Anvil build) and, on any other chain, VITE_RPC_URL and VITE_CONTRACT_ADDRESS. See .env.example.'
       : '\nSee .env.example.'
     throw new Error(`${(error as Error).message}${hint}`, { cause: error })
   }
