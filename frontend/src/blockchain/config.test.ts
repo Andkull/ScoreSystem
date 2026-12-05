@@ -1,7 +1,13 @@
 import { anvil, sepolia } from 'viem/chains';
 import { describe, expect, it } from 'vitest';
 import { chainConfig } from './chainConfig';
-import { parseChainConfig, resolveChainEnv, selectChainEnv } from './config';
+import packageJson from '../../package.json';
+import {
+  LOCAL_BUILD_MODE,
+  parseChainConfig,
+  resolveChainEnv,
+  selectChainEnv,
+} from './config';
 
 const ANVIL_FIRST_DEPLOY = '0x5FbDB2315678afecb367f032d93F642f64180aa3';
 const SEPOLIA_CONTRACT = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC';
@@ -203,6 +209,10 @@ describe('selectChainEnv', () => {
     const env = selectChainEnv({ command: 'build', mode: 'test' }, {}, anvilDefaults);
 
     expect(() => parseChainConfig(env)).toThrow(/VITE_CHAIN_ID/);
+  });
+
+  it('matches the mode npm run build:local uses', () => {
+    expect(packageJson.scripts['build:local']).toContain(`--mode ${LOCAL_BUILD_MODE}`);
   });
 
   // build:local must build for Anvil even if a local env file names another

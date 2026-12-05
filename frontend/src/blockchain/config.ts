@@ -121,20 +121,27 @@ export function resolveChainEnv(env: ChainEnv, defaults?: Required<ChainEnv>): C
   };
 }
 
+/** The Vite mode of `npm run build:local` (package.json; a test keeps them in step). */
+export const LOCAL_BUILD_MODE = 'anvil';
+
 /**
  * What vite.config.ts validates and injects, by command and mode:
  * - dev server: `loaded`, with unset values from `defaults` on their chain;
  * - build: `loaded` as is, unless it names the defaults' chain, so a build
  *   never ships the defaults by accident;
- * - mode `anvil` (`npm run build:local`): exactly `defaults`, ignoring any
- *   env file, so it always builds for the local chain.
+ * - mode `anvil` (`npm run build:local`, or any command run with that mode):
+ *   exactly `defaults`, ignoring any env file, so it always builds for the
+ *   local chain.
+ *
+ * `defaults` is not validated here: vite.config.ts passes every result,
+ * defaults included, through parseChainConfig before using it.
  */
 export function selectChainEnv(
   vite: { command: 'build' | 'serve'; mode: string },
   loaded: ChainEnv,
   defaults: Required<ChainEnv>,
 ): ChainEnv {
-  if (vite.mode === 'anvil') {
+  if (vite.mode === LOCAL_BUILD_MODE) {
     return { ...defaults };
   }
   const useDefaults =
