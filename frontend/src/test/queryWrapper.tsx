@@ -6,7 +6,13 @@ import { createQueryClient } from '../queryClient';
 // Retries are off so a failing read settles immediately.
 export function createQueryWrapper() {
   const client = createQueryClient();
-  client.setDefaultOptions({ queries: { retry: false } });
+  // setDefaultOptions replaces the defaults, so keep the app's and only
+  // switch retries off.
+  const defaults = client.getDefaultOptions();
+  client.setDefaultOptions({
+    ...defaults,
+    queries: { ...defaults.queries, retry: false },
+  });
   function Wrapper({ children }: { children: ReactNode }) {
     return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
   }
