@@ -1,0 +1,5 @@
+CLAUDE.local.md
+
+# Design reference screenshots of third-party sites: kept local only
+docs/design/references/*.jpg
+docs/design/references/*.png
