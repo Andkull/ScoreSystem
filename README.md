@@ -82,6 +82,7 @@ From the repository root:
 
 ```bash
 (cd contracts && forge test -vvv)                  # contract unit tests
+(cd frontend && npm test)                          # frontend unit and component tests (Vitest)
 (cd frontend && npm run lint && npm run build)     # lint, typecheck and production build
 ```
 
