@@ -7,7 +7,7 @@ export function useMemberLookup(input: string, self?: Address) {
   const text = input.trim();
   const address = isAddress(text) ? text : undefined;
   const isSelf = Boolean(address && self && isAddressEqual(address, self));
-  const { player: data, refresh } = usePlayerData(isSelf ? undefined : address);
+  const { player: data } = usePlayerData(isSelf ? undefined : address);
 
   let error: string | undefined;
   if (text && !address) {
@@ -22,6 +22,5 @@ export function useMemberLookup(input: string, self?: Address) {
     member: data?.registered ? address : undefined,
     data,
     error,
-    refresh,
   };
 }

@@ -1,21 +1,13 @@
-import { useEffect, useState } from "react";
-import { getGameConfig, type GameConfig } from "../blockchain/contractFunctions";
+import { useQuery } from "@tanstack/react-query";
+import { getGameConfig } from "../blockchain/contractFunctions";
 
-// Loads the contract's constants once; they can't change without a redeploy.
+// The contract's constants can't change without a redeploy, so they are read
+// once and never considered stale.
 export function useGameConfig() {
-  const [config, setConfig] = useState<GameConfig>();
-
-  useEffect(() => {
-    let ignore = false;
-    getGameConfig()
-      .then((result) => {
-        if (!ignore) setConfig(result);
-      })
-      .catch(console.error);
-    return () => {
-      ignore = true;
-    };
-  }, []);
-
-  return config;
+  const { data } = useQuery({
+    queryKey: ["gameConfig"],
+    queryFn: getGameConfig,
+    staleTime: Infinity,
+  });
+  return data;
 }
