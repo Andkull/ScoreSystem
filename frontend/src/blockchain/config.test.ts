@@ -1,0 +1,79 @@
+import { anvil, sepolia } from 'viem/chains';
+import { describe, expect, it } from 'vitest';
+import { chainConfig, parseChainConfig } from './config';
+
+const ANVIL_FIRST_DEPLOY = '0x5FbDB2315678afecb367f032d93F642f64180aa3';
+const SEPOLIA_CONTRACT = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC';
+
+const validEnv = {
+  VITE_CHAIN_ID: '11155111',
+  VITE_RPC_URL: 'https://rpc.sepolia.example',
+  VITE_CONTRACT_ADDRESS: SEPOLIA_CONTRACT,
+};
+
+describe('parseChainConfig', () => {
+  it('accepts a valid chain id, RPC URL and address', () => {
+    const config = parseChainConfig(validEnv);
+
+    expect(config.chainId).toBe(11155111);
+    expect(config.rpcUrl).toBe('https://rpc.sepolia.example');
+    expect(config.contractAddress).toBe(SEPOLIA_CONTRACT);
+    expect(config.chain.id).toBe(sepolia.id);
+    expect(config.chain.name).toBe(sepolia.name);
+  });
+
+  it('describes a chain viem does not know by its id and RPC URL', () => {
+    const config = parseChainConfig({ ...validEnv, VITE_CHAIN_ID: '424242' });
+
+    expect(config.chain.id).toBe(424242);
+    expect(config.chain.name).toBe('Chain 424242');
+    expect(config.chain.rpcUrls.default.http).toEqual([
+      'https://rpc.sepolia.example',
+    ]);
+  });
+
+  it.each([
+    ['not hex', 'hello'],
+    ['too short', '0x5FbDB2315678afecb367f032d93F642f64180a'],
+    ['a bad checksum', '0x5fbDB2315678afecb367f032d93F642f64180aa3'],
+  ])('rejects an address that is %s', (_label, address) => {
+    expect(() =>
+      parseChainConfig({ ...validEnv, VITE_CONTRACT_ADDRESS: address }),
+    ).toThrow(/VITE_CONTRACT_ADDRESS/);
+  });
+
+  it.each(['abc', '0', '-1', '1.5', '1e3', ' 1', '9007199254740993'])(
+    'rejects the chain id %j',
+    (chainId) => {
+      expect(() =>
+        parseChainConfig({ ...validEnv, VITE_CHAIN_ID: chainId }),
+      ).toThrow(/VITE_CHAIN_ID/);
+    },
+  );
+
+  it.each(['not a url', 'ftp://rpc.example', 'ws://127.0.0.1:8545'])(
+    'rejects the RPC URL %j',
+    (rpcUrl) => {
+      expect(() =>
+        parseChainConfig({ ...validEnv, VITE_RPC_URL: rpcUrl }),
+      ).toThrow(/VITE_RPC_URL/);
+    },
+  );
+
+  it('reports every missing or invalid value at once', () => {
+    expect(() => parseChainConfig({ VITE_CHAIN_ID: 'x' })).toThrow(
+      /VITE_CHAIN_ID[\s\S]*VITE_RPC_URL[\s\S]*VITE_CONTRACT_ADDRESS/,
+    );
+  });
+});
+
+describe('chainConfig', () => {
+  // vite.config.ts fills in the Anvil defaults and ignores .env files in
+  // test mode, so this is what `npm run dev` uses without a .env.
+  it('defaults to the first contract deployed on a fresh Anvil node', () => {
+    expect(chainConfig.chainId).toBe(anvil.id);
+    expect(chainConfig.rpcUrl).toBe('http://127.0.0.1:8545');
+    expect(chainConfig.contractAddress).toBe(ANVIL_FIRST_DEPLOY);
+    expect(chainConfig.chain.name).toBe(anvil.name);
+  });
+});

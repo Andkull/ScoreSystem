@@ -1,11 +1,12 @@
 import { createPublicClient, createWalletClient, custom, http } from "viem";
-import { anvil } from "viem/chains";
+import { chainConfig } from "./config";
 
-export const chain = anvil;
+// Set with VITE_CHAIN_ID and VITE_RPC_URL; see src/blockchain/config.ts.
+export const chain = chainConfig.chain;
 
 export const publicClient = createPublicClient({
   chain,
-  transport: http("http://127.0.0.1:8545"),
+  transport: http(chainConfig.rpcUrl),
   // Anvil mines instantly, so poll for receipts faster than viem's 4s default.
   pollingInterval: 1_000,
 });
