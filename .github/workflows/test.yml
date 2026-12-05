@@ -7,10 +7,16 @@ on:
   pull_request:
   workflow_dispatch:
 
+# One run per branch or PR: a new push to a PR cancels the run it replaces.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   check:
     name: Foundry project
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     defaults:
@@ -25,6 +31,10 @@ jobs:
 
       - name: Install Foundry
         uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
+        with:
+          # Pinned so a new Foundry release can't change fmt or coverage
+          # results without a commit. Bump it deliberately.
+          version: v1.10.1
 
       - name: Show Forge version
         run: forge --version
@@ -53,6 +63,7 @@ jobs:
   frontend:
     name: Frontend
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     defaults:
