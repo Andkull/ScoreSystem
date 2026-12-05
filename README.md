@@ -56,7 +56,7 @@ docs/                      README assets
    forge script script/Deploy.s.sol --rpc-url http://127.0.0.1:8545 --broadcast --unlocked --sender 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
    ```
 
-   On a fresh Anvil node this deploys to `0x5FbDB2315678afecb367f032d93F642f64180aa3`, the address the frontend expects. The sender (Anvil account #0) becomes the admin.
+   On a fresh Anvil node this deploys to `0x5FbDB2315678afecb367f032d93F642f64180aa3`, the address the frontend uses by default. The sender (Anvil account #0) becomes the admin. The script also writes the address and deploy block to `contracts/deployments/31337.json` (see [contracts/README.md](contracts/README.md#deployment-file)).
 
 3. **Start the frontend:**
 
@@ -97,5 +97,5 @@ From the repository root:
 ## Limitations
 
 - **Randomness is not secure.** The winning number comes from `block.timestamp` and the sender's address, which a validator could influence. A production version would use a verifiable randomness source such as Chainlink VRF.
-- **Local only.** The frontend targets Anvil (chain 31337) at a fixed contract address in `frontend/src/blockchain/contract.ts`.
+- **Local by default.** The frontend targets Anvil (chain 31337) unless `VITE_CHAIN_ID`, `VITE_RPC_URL` and `VITE_CONTRACT_ADDRESS` say otherwise (see [frontend/README.md](frontend/README.md#pointing-at-a-different-deployment)).
 - **No live updates.** The page refreshes after your own transactions and on account switches; changes made by others appear after a reload.

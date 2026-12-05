@@ -73,4 +73,8 @@ After a broadcast the script writes `deployments/<chainId>.json` (Anvil: `deploy
 - A dry run (no `--broadcast`) writes `deployments/<chainId>-dry-run.json` instead, so a simulated address never replaces a real one.
 - `foundry.toml` grants the scripts read-write access to `deployments/` only.
 - The JSON files are git-ignored and only the folder is committed: they describe one machine's node, and an Anvil restart makes them stale. Copy the address into the frontend's `VITE_CONTRACT_ADDRESS` (see `frontend/README.md`).
+
+### Frontend ABI
+
+The frontend's ABI (`frontend/src/blockchain/abi.ts`) is generated from this project's build output. After changing the contract, run `forge build` here, then `npm run sync-abi` in `frontend/`, and commit the regenerated file. The frontend's typecheck then fails wherever it is out of date with the contract.
 You can also connect tools like Remix IDE to your local node to manually interact with the contract's functions, or use Foundry's built-in cast CLI.
