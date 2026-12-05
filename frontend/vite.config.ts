@@ -8,7 +8,10 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
-    // Each test starts from fresh mocks, so no state leaks between tests.
+    // Each test starts from fresh mocks: mockReset clears call history and
+    // implementations (including vi.mock factory fns), restoreMocks puts
+    // vi.spyOn targets such as console.error back.
+    mockReset: true,
     restoreMocks: true,
   },
 })

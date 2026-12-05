@@ -57,11 +57,12 @@ describe('useTransaction', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { result } = renderHook(() => useTransaction());
     const refresh = vi.fn(async () => {});
+    const failure = new Error('Connect your wallet first');
 
     let outcome: unknown = 'not set';
     await act(async () => {
       outcome = await result.current.run(async () => {
-        throw new Error('Connect your wallet first');
+        throw failure;
       }, refresh);
     });
 
@@ -69,15 +70,18 @@ describe('useTransaction', () => {
     expect(result.current.error).toBe('Connect your wallet first');
     expect(result.current.pending).toBe(false);
     expect(refresh).toHaveBeenCalledOnce();
+    // The failure is logged, and nothing else (e.g. React warnings) is hidden.
+    expect(console.error).toHaveBeenCalledExactlyOnceWith(failure);
   });
 
   it('clears the previous error when a new run starts', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { result } = renderHook(() => useTransaction());
 
+    const failure = new Error('first failure');
     await act(async () => {
       await result.current.run(async () => {
-        throw new Error('first failure');
+        throw failure;
       });
     });
     expect(result.current.error).toBe('first failure');
@@ -86,5 +90,6 @@ describe('useTransaction', () => {
       await result.current.run(async () => 'ok');
     });
     expect(result.current.error).toBeUndefined();
+    expect(console.error).toHaveBeenCalledExactlyOnceWith(failure);
   });
 });

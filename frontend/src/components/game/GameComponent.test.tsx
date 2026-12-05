@@ -217,9 +217,8 @@ describe('GameComponent', () => {
     });
 
     it('explains a rejected wallet prompt and leaves the game playable', async () => {
-      vi.mocked(playGame).mockRejectedValue(
-        new UserRejectedRequestError(new Error('User denied')),
-      );
+      const rejection = new UserRejectedRequestError(new Error('User denied'));
+      vi.mocked(playGame).mockRejectedValue(rejection);
       const { onPlayed, user } = renderGame();
 
       await user.click(numberButton(3));
@@ -232,12 +231,16 @@ describe('GameComponent', () => {
       expect(playButton()).toHaveTextContent('Play Game');
       // Data is refreshed even after a failure.
       expect(onPlayed).toHaveBeenCalledOnce();
+      // The failure is logged, and nothing else (e.g. React warnings) is hidden.
+      expect(console.error).toHaveBeenCalledExactlyOnceWith(rejection);
     });
 
     it("shows the contract's revert reason", async () => {
-      vi.mocked(playGame).mockRejectedValue(
-        revertWith('Cooldown active: You can only play once every 24 hours'),
+      // Illustrative reason: it mimics the contract's text, it doesn't check it.
+      const revert = revertWith(
+        'Cooldown active: You can only play once every 24 hours',
       );
+      vi.mocked(playGame).mockRejectedValue(revert);
       const { user } = renderGame();
 
       await user.click(numberButton(1));
@@ -249,6 +252,7 @@ describe('GameComponent', () => {
         ),
       ).toBeInTheDocument();
       expect(playButton()).toBeEnabled();
+      expect(console.error).toHaveBeenCalledExactlyOnceWith(revert);
     });
   });
 });
