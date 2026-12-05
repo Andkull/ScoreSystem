@@ -1,6 +1,7 @@
 import { anvil, sepolia } from 'viem/chains';
 import { describe, expect, it } from 'vitest';
-import { chainConfig, parseChainConfig } from './config';
+import { chainConfig } from './chainConfig';
+import { parseChainConfig, resolveChainEnv } from './config';
 
 const ANVIL_FIRST_DEPLOY = '0x5FbDB2315678afecb367f032d93F642f64180aa3';
 const SEPOLIA_CONTRACT = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC';
@@ -9,6 +10,12 @@ const validEnv = {
   VITE_CHAIN_ID: '11155111',
   VITE_RPC_URL: 'https://rpc.sepolia.example',
   VITE_CONTRACT_ADDRESS: SEPOLIA_CONTRACT,
+};
+
+const anvilDefaults = {
+  VITE_CHAIN_ID: '31337',
+  VITE_RPC_URL: 'http://127.0.0.1:8545',
+  VITE_CONTRACT_ADDRESS: ANVIL_FIRST_DEPLOY,
 };
 
 describe('parseChainConfig', () => {
@@ -22,6 +29,13 @@ describe('parseChainConfig', () => {
     expect(config.chain.name).toBe(sepolia.name);
   });
 
+  it('uses viem’s definition for Anvil', () => {
+    const config = parseChainConfig(anvilDefaults);
+
+    expect(config.chain.id).toBe(anvil.id);
+    expect(config.chain.name).toBe(anvil.name);
+  });
+
   it('describes a chain viem does not know by its id and RPC URL', () => {
     const config = parseChainConfig({ ...validEnv, VITE_CHAIN_ID: '424242' });
 
@@ -32,17 +46,34 @@ describe('parseChainConfig', () => {
     ]);
   });
 
+  it('returns a frozen config', () => {
+    const config = parseChainConfig(validEnv);
+
+    expect(Object.isFrozen(config)).toBe(true);
+  });
+
+  it('stores an all-lowercase address in checksummed form', () => {
+    const config = parseChainConfig({
+      ...validEnv,
+      VITE_CONTRACT_ADDRESS: SEPOLIA_CONTRACT.toLowerCase(),
+    });
+
+    expect(config.contractAddress).toBe(SEPOLIA_CONTRACT);
+  });
+
   it.each([
     ['not hex', 'hello'],
     ['too short', '0x5FbDB2315678afecb367f032d93F642f64180a'],
     ['a bad checksum', '0x5fbDB2315678afecb367f032d93F642f64180aa3'],
+    ['empty', ''],
+    ['missing', undefined],
   ])('rejects an address that is %s', (_label, address) => {
     expect(() =>
       parseChainConfig({ ...validEnv, VITE_CONTRACT_ADDRESS: address }),
     ).toThrow(/VITE_CONTRACT_ADDRESS/);
   });
 
-  it.each(['abc', '0', '-1', '1.5', '1e3', ' 1', '9007199254740993'])(
+  it.each(['abc', '0', '-1', '1.5', '1e3', ' 1', '9007199254740993', '', undefined])(
     'rejects the chain id %j',
     (chainId) => {
       expect(() =>
@@ -51,19 +82,72 @@ describe('parseChainConfig', () => {
     },
   );
 
-  it.each(['not a url', 'ftp://rpc.example', 'ws://127.0.0.1:8545'])(
-    'rejects the RPC URL %j',
-    (rpcUrl) => {
-      expect(() =>
-        parseChainConfig({ ...validEnv, VITE_RPC_URL: rpcUrl }),
-      ).toThrow(/VITE_RPC_URL/);
-    },
-  );
+  it('rejects Ethereum mainnet', () => {
+    expect(() => parseChainConfig({ ...validEnv, VITE_CHAIN_ID: '1' })).toThrow(
+      /VITE_CHAIN_ID.*mainnet/,
+    );
+  });
+
+  it.each([
+    'not a url',
+    'ftp://rpc.example',
+    'ws://127.0.0.1:8545',
+    ' https://rpc.example',
+    'https://rpc.example ',
+    'https://user:secret@rpc.example',
+    'https://user@rpc.example',
+    '',
+    undefined,
+  ])('rejects the RPC URL %j', (rpcUrl) => {
+    expect(() => parseChainConfig({ ...validEnv, VITE_RPC_URL: rpcUrl })).toThrow(
+      /VITE_RPC_URL/,
+    );
+  });
 
   it('reports every missing or invalid value at once', () => {
-    expect(() => parseChainConfig({ VITE_CHAIN_ID: 'x' })).toThrow(
-      /VITE_CHAIN_ID[\s\S]*VITE_RPC_URL[\s\S]*VITE_CONTRACT_ADDRESS/,
+    expect(() => parseChainConfig({})).toThrow(
+      /^Invalid chain config:[\s\S]*VITE_CHAIN_ID[\s\S]*VITE_RPC_URL[\s\S]*VITE_CONTRACT_ADDRESS/,
     );
+  });
+});
+
+describe('resolveChainEnv', () => {
+  it('fills every unset value with the defaults', () => {
+    expect(resolveChainEnv({}, anvilDefaults)).toEqual(anvilDefaults);
+  });
+
+  it('treats an empty value as unset', () => {
+    expect(
+      resolveChainEnv({ VITE_RPC_URL: '', VITE_CONTRACT_ADDRESS: '' }, anvilDefaults),
+    ).toEqual(anvilDefaults);
+  });
+
+  it('keeps values that are set on the default chain', () => {
+    const env = { VITE_CHAIN_ID: '31337', VITE_CONTRACT_ADDRESS: SEPOLIA_CONTRACT };
+
+    expect(resolveChainEnv(env, anvilDefaults)).toEqual({
+      ...anvilDefaults,
+      VITE_CONTRACT_ADDRESS: SEPOLIA_CONTRACT,
+    });
+  });
+
+  // Anvil's RPC URL and first-deploy address mean nothing on another chain:
+  // on a public chain that address is often some unrelated contract.
+  it('does not fill in defaults for another chain', () => {
+    const env = { VITE_CHAIN_ID: '11155111' };
+
+    expect(resolveChainEnv(env, anvilDefaults)).toEqual(env);
+    expect(() => parseChainConfig(resolveChainEnv(env, anvilDefaults))).toThrow(
+      /VITE_RPC_URL[\s\S]*VITE_CONTRACT_ADDRESS/,
+    );
+  });
+
+  it('fills in nothing without defaults', () => {
+    expect(resolveChainEnv({ VITE_CHAIN_ID: '' })).toEqual({
+      VITE_CHAIN_ID: undefined,
+      VITE_RPC_URL: undefined,
+      VITE_CONTRACT_ADDRESS: undefined,
+    });
   });
 });
 

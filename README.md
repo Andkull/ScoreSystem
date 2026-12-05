@@ -83,7 +83,7 @@ From the repository root:
 ```bash
 (cd contracts && forge test -vvv)                  # contract unit tests
 (cd frontend && npm test)                          # frontend unit and component tests (Vitest)
-(cd frontend && npm run lint && npm run build)     # lint, typecheck and production build
+(cd frontend && npm run lint && VITE_CHAIN_ID=31337 npm run build)     # lint, typecheck and production build
 ```
 
 ## How it works
@@ -97,5 +97,5 @@ From the repository root:
 ## Limitations
 
 - **Randomness is not secure.** The winning number comes from `block.timestamp` and the sender's address, which a validator could influence. A production version would use a verifiable randomness source such as Chainlink VRF.
-- **Local by default.** The frontend targets Anvil (chain 31337) unless `VITE_CHAIN_ID`, `VITE_RPC_URL` and `VITE_CONTRACT_ADDRESS` say otherwise (see [frontend/README.md](frontend/README.md#pointing-at-a-different-deployment)).
+- **Local by default.** The frontend targets Anvil (chain 31337) in dev unless `VITE_CHAIN_ID`, `VITE_RPC_URL` and `VITE_CONTRACT_ADDRESS` say otherwise (see [frontend/README.md](frontend/README.md#pointing-at-a-different-deployment)).
 - **No live updates.** The page refreshes after your own transactions and on account switches; changes made by others appear after a reload.

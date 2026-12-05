@@ -1,28 +1,45 @@
 /// <reference types="vitest/config" />
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
+import { parseChainConfig, resolveChainEnv } from './src/blockchain/config.ts'
 
-// Which deployment the app talks to when no .env sets it: the first
-// contract deployed on a fresh Anvil node. Kept here rather than in src/ so
-// src/ holds no address; src/blockchain/config.ts validates the result.
-const chainEnvDefaults = {
+// The deployment a local Anvil node gives you: chain 31337 and its first
+// deployed contract. Kept here rather than in src/ so src/ holds no address.
+const anvilDefaults = {
   VITE_CHAIN_ID: '31337',
   VITE_RPC_URL: 'http://127.0.0.1:8545',
   VITE_CONTRACT_ADDRESS: '0x5FbDB2315678afecb367f032d93F642f64180aa3',
 }
 
 // https://vite.dev/config/
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ command, mode }) => {
   // Tests always run against the defaults, whatever a local .env says.
-  const env = mode === 'test' ? {} : loadEnv(mode, process.cwd(), 'VITE_')
+  const loaded =
+    mode === 'test' ? {} : loadEnv(mode, import.meta.dirname, 'VITE_')
+
+  // The dev server and tests fall back to Anvil. A build must name its chain
+  // with VITE_CHAIN_ID, so it never ships Anvil settings by accident;
+  // VITE_CHAIN_ID=31337 then fills in the rest from the Anvil defaults.
+  const isBuild = command === 'build' && mode !== 'test'
+  const useDefaults = !isBuild || loaded.VITE_CHAIN_ID === anvilDefaults.VITE_CHAIN_ID
+  const chainEnv = resolveChainEnv(loaded, useDefaults ? anvilDefaults : undefined)
+
+  // Fail here, at startup or build time, rather than in the browser.
+  try {
+    parseChainConfig(chainEnv)
+  } catch (error) {
+    const hint = isBuild
+      ? '\nA build needs VITE_CHAIN_ID (31337 for a local Anvil build) and, on any other chain, VITE_RPC_URL and VITE_CONTRACT_ADDRESS. See .env.example.'
+      : '\nSee .env.example.'
+    throw new Error(`${(error as Error).message}${hint}`, { cause: error })
+  }
 
   return {
     plugins: [react()],
     define: Object.fromEntries(
-      Object.entries(chainEnvDefaults).map(([key, fallback]) => [
+      Object.entries(chainEnv).map(([key, value]) => [
         `import.meta.env.${key}`,
-        // An empty value (VITE_RPC_URL=) counts as unset.
-        JSON.stringify(env[key] || fallback),
+        JSON.stringify(value),
       ]),
     ),
     test: {
