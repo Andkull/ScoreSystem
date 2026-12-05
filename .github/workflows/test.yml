@@ -45,6 +45,12 @@ jobs:
       - name: Run Forge build
         run: forge build --sizes
 
+      # Fails if frontend/src/blockchain/abi.ts no longer matches the contract
+      # just built. The script uses only Node built-ins, so the runner's Node
+      # is enough. Fix locally with `npm run sync-abi` in frontend/.
+      - name: Check frontend ABI is in sync
+        run: node ../frontend/scripts/sync-abi.mjs --check
+
       - name: Run Forge tests
         run: forge test -vvv
 
@@ -90,6 +96,7 @@ jobs:
       - name: Test
         run: npm test
 
-      # `build` runs `tsc -b` before `vite build`, so this also typechecks.
+      # `build:local` runs `tsc -b` before `vite build`, so this also
+      # typechecks. It builds for Anvil: a plain `build` must name its chain.
       - name: Typecheck and build
-        run: npm run build
+        run: npm run build:local
