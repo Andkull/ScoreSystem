@@ -1,7 +1,7 @@
 /// <reference types="vitest/config" />
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
-import { parseChainConfig, resolveChainEnv } from './src/blockchain/config.ts'
+import { parseChainConfig, selectChainEnv } from './src/blockchain/config.ts'
 
 // The deployment a local Anvil node gives you: chain 31337 and its first
 // deployed contract. Kept here rather than in src/ so src/ holds no address.
@@ -19,19 +19,11 @@ export default defineConfig(({ command, mode }) => {
   const loaded =
     process.env.VITEST !== undefined ? {} : loadEnv(mode, import.meta.dirname, 'VITE_')
 
-  // The dev server and tests fall back to Anvil. A build must name its chain
-  // with VITE_CHAIN_ID, so it never ships Anvil settings by accident;
-  // VITE_CHAIN_ID=31337, or `npm run build:local` (mode anvil), then fills
-  // in the rest from the Anvil defaults.
-  // This build rule is separate from resolveChainEnv's own check (defaults
-  // only for their own chain): without it, a build with VITE_CHAIN_ID unset
-  // would be filled from the Anvil defaults.
+  // The dev server falls back to Anvil; a build must name its chain with
+  // VITE_CHAIN_ID; `npm run build:local` (mode anvil) is always Anvil.
+  // The rules, and their tests, are in src/blockchain/config.ts.
   const isBuild = command === 'build'
-  const useDefaults =
-    !isBuild ||
-    mode === 'anvil' ||
-    loaded.VITE_CHAIN_ID === anvilDefaults.VITE_CHAIN_ID
-  const chainEnv = resolveChainEnv(loaded, useDefaults ? anvilDefaults : undefined)
+  const chainEnv = selectChainEnv({ command, mode }, loaded, anvilDefaults)
 
   // Fail here, at startup or build time, rather than in the browser.
   try {

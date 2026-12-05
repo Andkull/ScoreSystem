@@ -1,7 +1,7 @@
 import { anvil, sepolia } from 'viem/chains';
 import { describe, expect, it } from 'vitest';
 import { chainConfig } from './chainConfig';
-import { parseChainConfig, resolveChainEnv } from './config';
+import { parseChainConfig, resolveChainEnv, selectChainEnv } from './config';
 
 const ANVIL_FIRST_DEPLOY = '0x5FbDB2315678afecb367f032d93F642f64180aa3';
 const SEPOLIA_CONTRACT = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC';
@@ -114,6 +114,16 @@ describe('parseChainConfig', () => {
     );
   });
 
+  it.each([
+    ['https://user:secret@rpc.example', /username or password[^\n]*got a URL for https:\/\/rpc\.example/],
+    ['ftp://rpc.example/secret', /http\(s\) URL, got a URL for ftp:\/\/rpc\.example/],
+    ['https://rpc.example ', /leading or trailing whitespace/],
+    ['not a url', /http\(s\) URL, got a value that is not a URL/],
+    [undefined, /http\(s\) URL, got nothing/],
+  ])('still says what is wrong with the RPC URL %j', (rpcUrl, message) => {
+    expect(() => parseChainConfig({ ...validEnv, VITE_RPC_URL: rpcUrl })).toThrow(message);
+  });
+
   it('reports every missing or invalid value at once', () => {
     expect(() => parseChainConfig({})).toThrow(
       /^Invalid chain config:[\s\S]*VITE_CHAIN_ID[\s\S]*VITE_RPC_URL[\s\S]*VITE_CONTRACT_ADDRESS/,
@@ -158,6 +168,53 @@ describe('resolveChainEnv', () => {
       VITE_RPC_URL: undefined,
       VITE_CONTRACT_ADDRESS: undefined,
     });
+  });
+});
+
+// What vite.config.ts feeds to the parser for each command and mode.
+describe('selectChainEnv', () => {
+  const sepoliaEnv = validEnv;
+
+  it('falls back to the defaults on the dev server', () => {
+    expect(selectChainEnv({ command: 'serve', mode: 'development' }, {}, anvilDefaults)).toEqual(
+      anvilDefaults,
+    );
+  });
+
+  it('keeps a full env on the dev server', () => {
+    expect(
+      selectChainEnv({ command: 'serve', mode: 'development' }, sepoliaEnv, anvilDefaults),
+    ).toEqual(sepoliaEnv);
+  });
+
+  it('fills in nothing for a build without a chain id', () => {
+    const env = selectChainEnv({ command: 'build', mode: 'production' }, {}, anvilDefaults);
+
+    expect(() => parseChainConfig(env)).toThrow(/VITE_CHAIN_ID/);
+  });
+
+  it('fills in the rest for a build on the defaults’ chain', () => {
+    expect(
+      selectChainEnv({ command: 'build', mode: 'production' }, { VITE_CHAIN_ID: '31337' }, anvilDefaults),
+    ).toEqual(anvilDefaults);
+  });
+
+  it('applies the build rule in test mode too', () => {
+    const env = selectChainEnv({ command: 'build', mode: 'test' }, {}, anvilDefaults);
+
+    expect(() => parseChainConfig(env)).toThrow(/VITE_CHAIN_ID/);
+  });
+
+  // build:local must build for Anvil even if a local env file names another
+  // chain or points somewhere else.
+  it.each([
+    ['a full Sepolia env', sepoliaEnv],
+    ['a stray RPC URL', { VITE_RPC_URL: 'https://rpc.example' }],
+    ['nothing', {}],
+  ])('ignores %s in mode anvil', (_label, loaded) => {
+    expect(selectChainEnv({ command: 'build', mode: 'anvil' }, loaded, anvilDefaults)).toEqual(
+      anvilDefaults,
+    );
   });
 });
 

@@ -44,11 +44,11 @@ src/
 
 ## Pointing at a different deployment
 
-The app reads three variables at build time. With none set, `npm run dev` talks to a fresh Anvil node, so it works out of the box. `npm run build` needs `VITE_CHAIN_ID` so a build never ships Anvil settings by accident: with `31337` the other two fall back to Anvil; any other chain must set all three. `npm run build:local` builds for Anvil without setting anything. Only Anvil (31337) and Sepolia (11155111) are accepted; every other chain, mainnet included, is rejected (add a testnet in `src/blockchain/config.ts`).
+The app reads three variables at build time. With none set, `npm run dev` talks to a fresh Anvil node, so it works out of the box. `npm run build` needs `VITE_CHAIN_ID` so a build never ships Anvil settings by accident: with `31337` the other two fall back to Anvil; any other chain must set all three. `npm run build:local` always builds for Anvil and ignores env files. Only Anvil (31337) and Sepolia (11155111) are accepted; every other chain, mainnet included, is rejected (add a testnet in `src/blockchain/config.ts`).
 
 | Variable | Default | Rule |
 | --- | --- | --- |
-| `VITE_CHAIN_ID` | `31337` (Anvil) | positive integer |
+| `VITE_CHAIN_ID` | `31337` (Anvil) | `31337` or `11155111` (Sepolia) |
 | `VITE_RPC_URL` | `http://127.0.0.1:8545` | `http://` or `https://` URL, no username or password |
 | `VITE_CONTRACT_ADDRESS` | `0x5FbDB2315678afecb367f032d93F642f64180aa3` | 20-byte address; if mixed-case, with a valid checksum |
 

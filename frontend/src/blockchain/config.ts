@@ -47,22 +47,25 @@ function parseChainId(value: string | undefined): Parsed<number> {
 function parseRpcUrl(value: string | undefined): Parsed<string> {
   // Never echo the value itself: a rejected URL may carry a password or an
   // API key, and build logs can be public. Protocol and host are enough.
+  const url = value !== undefined && URL.canParse(value) ? new URL(value) : undefined;
   const shown =
     value === undefined
       ? 'nothing'
-      : URL.canParse(value)
-        ? `a URL for ${new URL(value).protocol}//${new URL(value).host}`
+      : url !== undefined
+        ? `a URL for ${url.protocol}//${url.host}`
         : 'a value that is not a URL';
   const fail = (reason: string): Parsed<string> => ({
     ok: false,
     error: `VITE_RPC_URL ${reason}, got ${shown}`,
   });
 
-  // URL() would trim surrounding whitespace, but viem gets the raw string.
-  if (value === undefined || value !== value.trim() || !URL.canParse(value)) {
+  if (value === undefined || url === undefined) {
     return fail('must be an http(s) URL');
   }
-  const url = new URL(value);
+  // URL() would trim surrounding whitespace, but viem gets the raw string.
+  if (value !== value.trim()) {
+    return fail('has leading or trailing whitespace');
+  }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     return fail('must be an http(s) URL');
   }
@@ -116,6 +119,27 @@ export function resolveChainEnv(env: ChainEnv, defaults?: Required<ChainEnv>): C
     VITE_RPC_URL: resolved.VITE_RPC_URL ?? defaults.VITE_RPC_URL,
     VITE_CONTRACT_ADDRESS: resolved.VITE_CONTRACT_ADDRESS ?? defaults.VITE_CONTRACT_ADDRESS,
   };
+}
+
+/**
+ * What vite.config.ts validates and injects, by command and mode:
+ * - dev server: `loaded`, with unset values from `defaults` on their chain;
+ * - build: `loaded` as is, unless it names the defaults' chain, so a build
+ *   never ships the defaults by accident;
+ * - mode `anvil` (`npm run build:local`): exactly `defaults`, ignoring any
+ *   env file, so it always builds for the local chain.
+ */
+export function selectChainEnv(
+  vite: { command: 'build' | 'serve'; mode: string },
+  loaded: ChainEnv,
+  defaults: Required<ChainEnv>,
+): ChainEnv {
+  if (vite.mode === 'anvil') {
+    return { ...defaults };
+  }
+  const useDefaults =
+    vite.command !== 'build' || loaded.VITE_CHAIN_ID === defaults.VITE_CHAIN_ID;
+  return resolveChainEnv(loaded, useDefaults ? defaults : undefined);
 }
 
 /**
