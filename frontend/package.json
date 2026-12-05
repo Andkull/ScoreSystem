@@ -6,10 +6,13 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:local": "tsc -b && vite build --mode anvil",
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "sync-abi": "node scripts/sync-abi.mjs",
+    "sync-abi:check": "node scripts/sync-abi.mjs --check"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.5",

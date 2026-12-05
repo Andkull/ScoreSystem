@@ -53,6 +53,28 @@ Once Anvil is running, deploy the contract with the included script. Anvil's acc
 ```shell
 forge script script/Deploy.s.sol --rpc-url http://127.0.0.1:8545 --broadcast --unlocked --sender 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
 ```
-On a fresh Anvil node this deploys to `0x5FbDB2315678afecb367f032d93F642f64180aa3`, the address the frontend expects. Restarting Anvil wipes the chain, so redeploy after every restart.
+On a fresh Anvil node this deploys to `0x5FbDB2315678afecb367f032d93F642f64180aa3`, the address the frontend uses by default. Restarting Anvil wipes the chain, so redeploy after every restart.
 
+The script never holds keys: pass the sender on the command line (`--unlocked --sender` on Anvil, `--account <keystore>` elsewhere).
+
+### Deployment file
+
+After a broadcast the script writes `deployments/<chainId>.json` (Anvil: `deployments/31337.json`):
+
+```json
+{
+  "address": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+  "chainId": 31337,
+  "deployBlock": 0
+}
+```
+
+- `deployBlock` is the block the script ran against. The deploy transaction is mined at or after it, so use it as the starting block when querying the contract's events.
+- A dry run (no `--broadcast`) writes `deployments/<chainId>-dry-run.json` instead, so a simulated address never replaces a real one.
+- `foundry.toml` grants the scripts read-write access to `deployments/` only.
+- The JSON files are git-ignored and only the folder is committed: they describe one machine's node, and an Anvil restart makes them stale. Copy the address into the frontend's `VITE_CONTRACT_ADDRESS` (see `frontend/README.md`).
+
+### Frontend ABI
+
+The frontend's ABI (`frontend/src/blockchain/abi.ts`) is generated from this project's build output. After changing the contract, run `forge build` here, then `npm run sync-abi` in `frontend/`, and commit the regenerated file. The frontend's typecheck then fails wherever it is out of date with the contract.
 You can also connect tools like Remix IDE to your local node to manually interact with the contract's functions, or use Foundry's built-in cast CLI.
