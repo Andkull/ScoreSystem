@@ -1,49 +1,34 @@
-import { useEffect, useRef, useState } from "react";
+import { notifyManager, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Address } from "viem";
-import {
-  getPlayerData,
-  type PlayerData,
-} from "../blockchain/contractFunctions";
+import { getPlayerData } from "../blockchain/contractFunctions";
 import { getErrorMessage } from "../blockchain/errors";
 
-type Result = { address: Address; data?: PlayerData; error?: string };
-
-async function loadPlayer(address: Address): Promise<Result> {
-  try {
-    return { address, data: await getPlayerData(address) };
-  } catch (err) {
-    return { address, error: getErrorMessage(err) };
-  }
-}
+// Every player read lives under this key, so one refresh after a write
+// updates all of them (the sender and any recipient shown on screen).
+const PLAYERS_KEY = ["player"] as const;
 
 export function usePlayerData(address?: Address) {
-  const [result, setResult] = useState<Result>();
-  const addressRef = useRef(address);
-
-  useEffect(() => {
-    addressRef.current = address;
-    if (!address) return;
-
-    let ignore = false;
-    loadPlayer(address).then((loaded) => {
-      if (!ignore) setResult(loaded);
-    });
-    return () => {
-      ignore = true;
-    };
-  }, [address]);
-
-  // Ignore a result that belongs to a previously connected account.
-  const current = result?.address === address ? result : undefined;
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: [...PLAYERS_KEY, address],
+    queryFn: () => {
+      // `enabled` below guarantees an address; this narrows the type.
+      if (!address) throw new Error("No address to load");
+      return getPlayerData(address);
+    },
+    enabled: Boolean(address),
+  });
 
   return {
-    player: current?.data,
-    error: current?.error,
-    // Resolves once fresh data is in state, so callers can wait for it.
+    player: query.data,
+    error: query.error ? getErrorMessage(query.error) : undefined,
+    // Resolves once fresh data has reached the components, so callers such as
+    // useTransaction keep buttons pending until the screen is up to date.
     refresh: async () => {
-      if (!address) return;
-      const loaded = await loadPlayer(address);
-      if (addressRef.current === address) setResult(loaded);
+      await queryClient.invalidateQueries({ queryKey: PLAYERS_KEY });
+      // invalidateQueries resolves when the cache is fresh, but observers are
+      // notified on the notify manager's next batch. Queue behind it.
+      await new Promise<void>((resolve) => notifyManager.schedule(resolve));
     },
   };
 }

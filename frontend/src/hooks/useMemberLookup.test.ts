@@ -2,7 +2,11 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlayerData } from '../blockchain/contractFunctions';
 import { getPlayerData } from '../blockchain/contractFunctions';
+import { createQueryWrapper } from '../test/queryWrapper';
 import { useMemberLookup } from './useMemberLookup';
+
+// Chain reads go through TanStack Query; each test gets a fresh cache.
+const wrapper = () => ({ wrapper: createQueryWrapper().wrapper });
 
 vi.mock('../blockchain/contractFunctions', () => ({
   getPlayerData: vi.fn(),
@@ -21,14 +25,14 @@ describe('useMemberLookup', () => {
   });
 
   it('has no error and no lookup for an empty field', () => {
-    const { result } = renderHook(() => useMemberLookup('  ', SELF));
+    const { result } = renderHook(() => useMemberLookup('  ', SELF), wrapper());
     expect(result.current.error).toBeUndefined();
     expect(result.current.member).toBeUndefined();
     expect(getPlayerData).not.toHaveBeenCalled();
   });
 
   it('rejects text that is not an address without asking the chain', () => {
-    const { result } = renderHook(() => useMemberLookup('0x123', SELF));
+    const { result } = renderHook(() => useMemberLookup('0x123', SELF), wrapper());
     expect(result.current.error).toMatch(/valid address/);
     expect(getPlayerData).not.toHaveBeenCalled();
   });
@@ -36,6 +40,7 @@ describe('useMemberLookup', () => {
   it("rejects the user's own address, in any letter case", () => {
     const { result } = renderHook(() =>
       useMemberLookup(SELF.toLowerCase(), SELF),
+      wrapper(),
     );
     expect(result.current.error).toBe("That's your own address.");
     expect(result.current.member).toBeUndefined();
@@ -43,7 +48,7 @@ describe('useMemberLookup', () => {
   });
 
   it('returns a registered member once the chain confirms it', async () => {
-    const { result } = renderHook(() => useMemberLookup(` ${MEMBER} `, SELF));
+    const { result } = renderHook(() => useMemberLookup(` ${MEMBER} `, SELF), wrapper());
     expect(result.current.member).toBeUndefined();
 
     await waitFor(() => expect(result.current.member).toBe(MEMBER));
@@ -54,7 +59,7 @@ describe('useMemberLookup', () => {
   it('drops a confirmed member when the field changes to invalid text', async () => {
     const { result, rerender } = renderHook(
       ({ input }) => useMemberLookup(input, SELF),
-      { initialProps: { input: MEMBER } },
+      { ...wrapper(), initialProps: { input: MEMBER } },
     );
     await waitFor(() => expect(result.current.member).toBe(MEMBER));
 
@@ -65,7 +70,7 @@ describe('useMemberLookup', () => {
 
   it('flags an address that is not a registered member', async () => {
     vi.mocked(getPlayerData).mockResolvedValue(player(false));
-    const { result } = renderHook(() => useMemberLookup(MEMBER, SELF));
+    const { result } = renderHook(() => useMemberLookup(MEMBER, SELF), wrapper());
 
     await waitFor(() =>
       expect(result.current.error).toBe(
