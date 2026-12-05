@@ -16,6 +16,9 @@ contract DeployScoreSystem is Script {
     /// `deployBlock` is the block the script ran against; the deploy
     /// transaction is mined at or after it, so it is a safe lower bound for
     /// event queries.
+    /// The file is written while the script executes, before forge broadcasts
+    /// the transactions: after an interrupted or failed broadcast it can name an
+    /// address with no code. Check `cast code <address>` before trusting it.
     /// @return game The deployed ScoreSystem.
     function run() external returns (ScoreSystem game) {
         uint256 deployBlock = block.number;
