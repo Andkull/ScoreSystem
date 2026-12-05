@@ -40,11 +40,15 @@ const outputName = relative(frontendDir, outputPath).replaceAll("\\", "/");
 // --check: exit 1 if abi.ts is out of date, without writing it (for CI).
 // Line endings are ignored, so a CRLF checkout on Windows still matches.
 if (process.argv.includes("--check")) {
-  let current = "";
+  let current;
   try {
     current = readFileSync(outputPath, "utf8");
-  } catch {
-    fail(`${outputName} is missing; run \`npm run sync-abi\``);
+  } catch (error) {
+    if (error?.code === "ENOENT") {
+      fail(`${outputName} is missing; run \`npm run sync-abi\``);
+    }
+    const reason = error instanceof Error ? error.message : String(error);
+    fail(`cannot read ${outputName}: ${reason}`);
   }
   if (current.replaceAll("\r\n", "\n") !== source) {
     fail(`${outputName} is out of date with the contract; run \`npm run sync-abi\``);
