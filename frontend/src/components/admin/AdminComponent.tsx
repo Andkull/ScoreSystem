@@ -23,7 +23,6 @@ export function AdminComponent({ onGiven }: AdminProps) {
     member,
     data: memberData,
     error: memberError,
-    refresh: refreshMember,
   } = useMemberLookup(memberInput);
 
   const amount = parsePoints(amountInput);
@@ -41,9 +40,8 @@ export function AdminComponent({ onGiven }: AdminProps) {
     setGiven(undefined);
     const receipt = await giveTx.run(
       () => adminGivePoints(member, amount),
-      async () => {
-        await Promise.all([refreshMember(), onGiven()]);
-      },
+      // Refreshes every player on screen, including the member looked up here.
+      onGiven,
     );
     if (receipt) {
       setGiven({ to: member, amount });
