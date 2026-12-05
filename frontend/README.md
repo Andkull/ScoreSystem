@@ -7,6 +7,8 @@ React + TypeScript + Vite app for the ScoreSystem contract, using [viem](https:/
 ```bash
 npm ci          # install dependencies
 npm run dev     # start the dev server at http://localhost:5173
+npm test        # run the tests once (Vitest + Testing Library)
+npm run test:watch  # re-run tests on change
 npm run lint    # ESLint
 npm run build   # typecheck and production build into dist/
 npm run preview # serve the production build
