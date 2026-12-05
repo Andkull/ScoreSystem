@@ -51,6 +51,18 @@ describe('useMemberLookup', () => {
     expect(getPlayerData).toHaveBeenCalledWith(MEMBER);
   });
 
+  it('drops a confirmed member when the field changes to invalid text', async () => {
+    const { result, rerender } = renderHook(
+      ({ input }) => useMemberLookup(input, SELF),
+      { initialProps: { input: MEMBER } },
+    );
+    await waitFor(() => expect(result.current.member).toBe(MEMBER));
+
+    rerender({ input: `${MEMBER}x` });
+    expect(result.current.member).toBeUndefined();
+    expect(result.current.error).toMatch(/valid address/);
+  });
+
   it('flags an address that is not a registered member', async () => {
     vi.mocked(getPlayerData).mockResolvedValue(player(false));
     const { result } = renderHook(() => useMemberLookup(MEMBER, SELF));

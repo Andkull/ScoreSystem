@@ -47,6 +47,25 @@ describe('getErrorMessage', () => {
     expect(getErrorMessage(error)).toBe('Transaction rejected in wallet');
   });
 
+  it('finds a wallet rejection wrapped in a contract call error', () => {
+    const error = new ContractFunctionExecutionError(
+      new UserRejectedRequestError(new Error('User denied')),
+      { abi: scoreSystemAbi, functionName: 'buyTshirt', args: [] },
+    );
+    expect(getErrorMessage(error)).toBe('Transaction rejected in wallet');
+  });
+
+  it('describes a revert that has no reason', () => {
+    const error = new ContractFunctionExecutionError(
+      new ContractFunctionRevertedError({
+        abi: scoreSystemAbi,
+        functionName: 'buyTshirt',
+      }),
+      { abi: scoreSystemAbi, functionName: 'buyTshirt', args: [] },
+    );
+    expect(getErrorMessage(error)).toMatch(/buyTshirt.*reverted/);
+  });
+
   it("falls back to viem's short message for other viem errors", () => {
     const error = new BaseError('Something short', {
       details: 'long technical details',

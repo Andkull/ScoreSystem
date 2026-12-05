@@ -1,16 +1,14 @@
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { useTransaction } from './useTransaction';
 
-// A promise the test resolves or rejects by hand, to observe in-between states.
+// A promise the test resolves by hand, to observe in-between states.
 function deferred<T = void>() {
   let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
+  const promise = new Promise<T>((res) => {
     resolve = res;
-    reject = rej;
   });
-  return { promise, resolve, reject };
+  return { promise, resolve };
 }
 
 describe('useTransaction', () => {
@@ -24,11 +22,12 @@ describe('useTransaction', () => {
     });
     expect(result.current.pending).toBe(true);
 
+    let outcome: string | undefined;
     await act(async () => {
       action.resolve('receipt');
-      await run;
+      outcome = await run;
     });
-    await expect(run).resolves.toBe('receipt');
+    expect(outcome).toBe('receipt');
     expect(result.current.pending).toBe(false);
     expect(result.current.error).toBeUndefined();
   });
@@ -36,16 +35,15 @@ describe('useTransaction', () => {
   it('stays pending until the refresh after the action has finished', async () => {
     const { result } = renderHook(() => useTransaction());
     const refresh = deferred();
+    const onSettled = vi.fn(() => refresh.promise);
 
     let run!: Promise<unknown>;
-    await act(async () => {
-      run = result.current.run(
-        async () => 'done',
-        () => refresh.promise,
-      );
-      // Let the action settle; only the refresh is still outstanding.
-      await Promise.resolve();
+    act(() => {
+      run = result.current.run(async () => 'done', onSettled);
     });
+
+    // The action is done and the refresh has started but not finished.
+    await waitFor(() => expect(onSettled).toHaveBeenCalled());
     expect(result.current.pending).toBe(true);
 
     await act(async () => {
