@@ -100,6 +100,43 @@ describe('usePlayerData', () => {
     expect(result.current.player?.score).toBe(12n);
   });
 
+  // TanStack resets a never-loaded query to "pending" when it refetches,
+  // which would unmount the error (and the Retry button) mid-retry.
+  it('keeps showing the error while a retry is in flight', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(getPlayerData).mockRejectedValueOnce(new BaseError('down'));
+    vi.mocked(getPlayerData).mockReturnValueOnce(new Promise(() => {}));
+    const { wrapper } = createQueryWrapper();
+    const { result } = renderHook(() => usePlayerData(ALICE), { wrapper });
+    await waitFor(() => expect(result.current.error).toBe('down'));
+
+    act(() => {
+      void result.current.refresh();
+    });
+
+    await waitFor(() => expect(getPlayerData).toHaveBeenCalledTimes(2));
+    expect(result.current.error).toBe('down');
+    expect(result.current.player).toBeUndefined();
+  });
+
+  it("doesn't carry one address's error over to the next", async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(getPlayerData).mockImplementation(async (address) => {
+      if (address === ALICE) throw new BaseError('down');
+      return new Promise<PlayerData>(() => {});
+    });
+    const { wrapper } = createQueryWrapper();
+    const { result, rerender } = renderHook(
+      ({ address }) => usePlayerData(address),
+      { wrapper, initialProps: { address: ALICE } },
+    );
+    await waitFor(() => expect(result.current.error).toBe('down'));
+
+    rerender({ address: BOB });
+
+    expect(result.current.error).toBeUndefined();
+  });
+
   it('does not refetch when the window regains focus', async () => {
     vi.mocked(getPlayerData).mockResolvedValue(player(10n));
     const { wrapper } = createQueryWrapper();

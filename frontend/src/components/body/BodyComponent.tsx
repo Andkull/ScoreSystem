@@ -112,13 +112,19 @@ export function BodyComponent({ address }: BodyProps) {
   // would fall to <body>; put it on the page content instead.
   const mainRef = useRef<HTMLElement>(null);
   const retried = useRef(false);
+  // The error stays on screen while a retry runs (useHeldError), so the
+  // retry is over once nothing is busy.
   const failing = Boolean(configError || playerError);
+  const busy = retrying || playerRetrying;
   useEffect(() => {
-    if (failing || !retried.current) return;
+    if (busy || !retried.current) return;
     retried.current = false;
+    // Failed again: focus is still on the Retry button; a later recovery by
+    // other means mustn't move it.
+    if (failing) return;
     const active = document.activeElement;
     if (active === null || active === document.body) mainRef.current?.focus();
-  }, [failing]);
+  }, [failing, busy]);
 
   function handleRetry() {
     retried.current = true;
@@ -130,6 +136,9 @@ export function BodyComponent({ address }: BodyProps) {
     setPlayerRetrying(true);
     try {
       await refresh();
+    } catch (error) {
+      // A failed read shows through playerError; this catches anything else.
+      console.error('Player data retry failed', error);
     } finally {
       setPlayerRetrying(false);
     }

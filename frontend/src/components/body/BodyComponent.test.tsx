@@ -233,6 +233,29 @@ describe('BodyComponent chain status', () => {
     expect(screen.getByRole('main')).toHaveFocus();
   });
 
+  it("doesn't steal focus on a later recovery after a retry failed again", async () => {
+    const failing = configState({ config: undefined, error: UNREACHABLE });
+    vi.mocked(useGameConfig).mockReturnValue(failing);
+    const { rerender } = render(<BodyComponent />);
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    // The retry runs, then settles with the error still there.
+    vi.mocked(useGameConfig).mockReturnValue({ ...failing, retrying: true });
+    rerender(<BodyComponent />);
+    vi.mocked(useGameConfig).mockReturnValue({
+      ...failing,
+      error: { ...UNREACHABLE, attempt: 2 },
+    });
+    rerender(<BodyComponent />);
+
+    // The user moves on; later the read recovers by other means.
+    (document.activeElement as HTMLElement).blur();
+    vi.mocked(useGameConfig).mockReturnValue(configState());
+    rerender(<BodyComponent />);
+
+    expect(screen.getByRole('main')).not.toHaveFocus();
+  });
+
   it('offers a retry for a failed player read on its own', async () => {
     const refresh = vi.fn(async () => {});
     vi.mocked(useGameConfig).mockReturnValue(configState());

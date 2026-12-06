@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useHeldError } from "./useHeldError";
 import { getGameConfig } from "../blockchain/contractFunctions";
 import { getErrorMessage, isChainUnreachable } from "../blockchain/errors";
 
@@ -17,13 +17,8 @@ export function useGameConfig() {
     staleTime: Infinity,
   });
 
-  // A query that never had data goes back to "pending" (error cleared) when
-  // it refetches, so remember the last error to keep the failure on screen
-  // while a retry runs. Derived during render, not in an effect.
-  const [lastError, setLastError] = useState<Error | null>(null);
-  if (query.error && query.error !== lastError) setLastError(query.error);
-  if (query.isSuccess && lastError) setLastError(null);
-  const shownError = query.error ?? (query.isFetching ? lastError : null);
+  // Keeps the failure on screen while a retry runs (see useHeldError).
+  const shownError = useHeldError(query, CONFIG_KEY);
 
   return {
     config: query.data,
