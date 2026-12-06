@@ -283,9 +283,9 @@ export function useTransaction<T = unknown>(key?: string) {
     }
   }
 
-  // Dismisses a settled outcome, e.g. when the user edits the form again,
-  // even while the refresh after it runs. Never clears a write in flight or
-  // an unconfirmed one.
+  // Dismisses a settled outcome, e.g. when the user edits the form again;
+  // while the refresh after it runs, once that is done (and kept if the
+  // refresh failed). Never clears a write in flight or an unconfirmed one.
   function reset() {
     dismissOutcome(storeKey);
   }

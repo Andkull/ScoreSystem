@@ -440,6 +440,68 @@ describe('useTransaction', () => {
     expect(result.current.status).toEqual({ phase: 'idle' });
   });
 
+  it('reset() during the refresh dismisses the outcome once the refresh lands', async () => {
+    const { result } = renderHook(() => useTransaction<string>());
+    const refresh = deferred();
+
+    let run!: Promise<unknown>;
+    act(() => {
+      run = result.current.run(async () => 'done', () => refresh.promise);
+    });
+    await waitFor(() => expect(result.current.status.phase).toBe('confirmed'));
+
+    act(() => result.current.reset());
+    expect(result.current.status.phase).toBe('confirmed');
+
+    await act(async () => {
+      refresh.resolve();
+      await run;
+    });
+    expect(result.current.status).toEqual({ phase: 'idle' });
+    expect(result.current.pending).toBe(false);
+  });
+
+  it('reset() during the refresh after a pre-send failure dismisses it once the refresh lands', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { result } = renderHook(() => useTransaction<string>());
+    const refresh = deferred();
+
+    let run!: Promise<unknown>;
+    act(() => {
+      run = result.current.run(async () => {
+        throw new UserFacingError('Not enough points');
+      }, () => refresh.promise);
+    });
+    await waitFor(() => expect(result.current.status.phase).toBe('failed'));
+
+    act(() => result.current.reset());
+    await act(async () => {
+      refresh.resolve();
+      await run;
+    });
+    expect(result.current.status).toEqual({ phase: 'idle' });
+  });
+
+  it('a new outcome cancels a dismissal requested for the previous one', async () => {
+    const { result } = renderHook(() => useTransaction<string>());
+    const refresh = deferred();
+    let run!: Promise<unknown>;
+    act(() => {
+      run = result.current.run(async () => 'first', () => refresh.promise);
+    });
+    await waitFor(() => expect(result.current.status.phase).toBe('confirmed'));
+    act(() => result.current.reset());
+    await act(async () => {
+      refresh.resolve();
+      await run;
+    });
+
+    await act(async () => {
+      await result.current.run(async () => 'second', async () => {});
+    });
+    expect(result.current.status).toEqual({ phase: 'confirmed', result: 'second' });
+  });
+
   it('reset() never clears a sent transaction that is still pending', () => {
     const { result } = renderHook(() => useTransaction<string>());
     const action = deferred<string>();

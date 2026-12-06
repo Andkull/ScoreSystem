@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import type { Hash } from 'viem';
 import { describe, expect, it, vi } from 'vitest';
 import type { TxState } from '../../hooks/useTransaction';
-import { FOCUS_WINDOW_MS, TxStatus } from './TxStatus';
+import { TxStatus } from './TxStatus';
 
 const HASH: Hash = `0x1234${'0'.repeat(56)}abcd`;
 
@@ -251,36 +251,104 @@ describe('TxStatus', () => {
     });
 
     it("doesn't pull focus later, after the user moved away from the outcome", () => {
-      vi.useFakeTimers({ toFake: ['Date'] });
-      try {
-        const { container, rerender } = render(
-          <>
-            <input aria-label='Amount' />
-            <TxStatus state={UNCONFIRMED} onCheckAgain={vi.fn()} />
-          </>,
-        );
-        const input = screen.getByLabelText('Amount');
-        input.focus();
-        // A new element each time, so React really renders again.
-        const settled = () => (
-          <>
-            <input aria-label='Amount' />
-            <TxStatus state={{ phase: 'failed', hash: HASH, message: REVERTED }} />
-          </>
-        );
-        rerender(settled());
-        expect(input).toHaveFocus();
+      // A new element each time, so React really renders again.
+      const view = () => (
+        <>
+          <input aria-label='Amount' />
+          <TxStatus state={{ phase: 'failed', hash: HASH, message: REVERTED }} />
+        </>
+      );
+      const { container, rerender } = render(
+        <>
+          <input aria-label='Amount' />
+          <TxStatus state={UNCONFIRMED} onCheckAgain={vi.fn()} />
+        </>,
+      );
+      const input = screen.getByLabelText('Amount');
+      input.focus();
+      rerender(view());
+      expect(input).toHaveFocus();
 
-        // Later the user clicks blank page space; then an unrelated render
-        // (e.g. a countdown tick) happens.
-        vi.advanceTimersByTime(FOCUS_WINDOW_MS + 1);
-        input.blur();
-        rerender(settled());
-        expect(container.querySelector('.txStatus')).not.toHaveFocus();
-        expect(document.body).toHaveFocus();
-      } finally {
-        vi.useRealTimers();
-      }
+      // The user clicks blank page space; then an unrelated render (e.g. a
+      // countdown tick) happens.
+      input.blur();
+      rerender(view());
+      expect(container.querySelector('.txStatus')).not.toHaveFocus();
+      expect(document.body).toHaveFocus();
+    });
+
+    // The card disables or removes its send button only once the refresh
+    // after the write lands, however long that takes.
+    it('takes focus when the focused send button is disabled later', () => {
+      const view = (phase: 'pending' | 'confirmed', disabled: boolean) => (
+        <>
+          <button disabled={disabled}>Send</button>
+          <TxStatus
+            state={
+              phase === 'pending'
+                ? { phase, hash: HASH }
+                : { phase, hash: HASH, result: undefined }
+            }
+          />
+        </>
+      );
+      const { container, rerender } = render(view('pending', false));
+      const send = screen.getByRole('button', { name: 'Send' });
+      send.focus();
+
+      rerender(view('confirmed', false));
+      expect(send).toHaveFocus();
+      rerender(view('confirmed', false));
+      expect(send).toHaveFocus();
+
+      rerender(view('confirmed', true));
+      expect(container.querySelector('.txStatus')).toHaveFocus();
+    });
+
+    it("doesn't take focus when the button is disabled after the user moved on", () => {
+      const view = (phase: 'pending' | 'confirmed', disabled: boolean) => (
+        <>
+          <button disabled={disabled}>Send</button>
+          <input aria-label='Note' />
+          <TxStatus
+            state={
+              phase === 'pending'
+                ? { phase, hash: HASH }
+                : { phase, hash: HASH, result: undefined }
+            }
+          />
+        </>
+      );
+      const { rerender } = render(view('pending', false));
+      screen.getByRole('button', { name: 'Send' }).focus();
+      rerender(view('confirmed', false));
+
+      const note = screen.getByLabelText('Note');
+      note.focus();
+      rerender(view('confirmed', false));
+      rerender(view('confirmed', true));
+      expect(note).toHaveFocus();
+    });
+
+    it('takes focus when the focused send button is removed later', () => {
+      const view = (phase: 'pending' | 'confirmed', button: boolean) => (
+        <>
+          {button && <button>Register</button>}
+          <TxStatus
+            state={
+              phase === 'pending'
+                ? { phase, hash: HASH }
+                : { phase, hash: HASH, result: undefined }
+            }
+          />
+        </>
+      );
+      const { container, rerender } = render(view('pending', true));
+      screen.getByRole('button', { name: 'Register' }).focus();
+
+      rerender(view('confirmed', true));
+      rerender(view('confirmed', false));
+      expect(container.querySelector('.txStatus')).toHaveFocus();
     });
 
     it('re-announces each failed check with a fresh line', () => {

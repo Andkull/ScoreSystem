@@ -44,6 +44,9 @@ export type PendingWrite = Readonly<{
   outcome?: StoredOutcome;
   // When `outcome` last changed (ms), to tell an old outcome from a fresh one.
   settledAt?: number;
+  // The user dismissed the outcome while its refresh ran: applied once the
+  // lock is released (finishWrite), unless the refresh failed.
+  dismissRequested?: boolean;
 }>;
 
 // An outcome that settled while no card showed it is dropped by the next card
@@ -165,14 +168,21 @@ export function startWrite(
   if (lock === "sending" && unconfirmed) return false;
   if (lock !== "sending" && !unconfirmed) return false;
   update(key, (w) =>
-    outcome ? { ...w, lock, outcome, settledAt: Date.now() } : { ...w, lock },
+    outcome
+      ? { ...w, lock, outcome, settledAt: Date.now(), dismissRequested: undefined }
+      : { ...w, lock },
   );
   return true;
 }
 
 // Shows a new outcome for a write in progress.
 export function setOutcome(key: string, outcome: StoredOutcome): void {
-  update(key, (w) => ({ ...w, outcome, settledAt: Date.now() }));
+  update(key, (w) => ({
+    ...w,
+    outcome,
+    settledAt: Date.now(),
+    dismissRequested: undefined,
+  }));
 }
 
 // Moves a write in progress to another step (e.g. Check again → its refresh).
@@ -202,21 +212,44 @@ export function countFailedCheck(key: string): void {
   );
 }
 
-// Releases the lock once a run() or Check again (and its refresh) is done.
-// An unkeyed write whose card unmounted meanwhile is dropped.
+// Releases the lock once a run() or Check again (and its refresh) is done,
+// applying a dismissal requested meanwhile unless the refresh failed (that
+// warning must be seen). An unkeyed write whose card unmounted meanwhile is
+// dropped.
 export function finishWrite(key: string): void {
-  update(key, (w) => ({ ...w, lock: "idle" }));
+  update(key, ({ dismissRequested, ...w }) => {
+    const outcome = w.outcome;
+    const refreshFailed =
+      (outcome?.phase === "confirmed" || outcome?.phase === "unreadable") &&
+      outcome.refreshFailed === true;
+    return dismissRequested && !refreshFailed && isDismissable(outcome)
+      ? { lock: "idle" }
+      : { ...w, lock: "idle" };
+  });
   if (isLocalKey(key)) dropIfUnobserved(key);
 }
 
-// Dismisses a settled outcome (the user moved on). Never an unconfirmed
-// write: it may still land, so sending must stay blocked. Not while its
-// refresh runs either: a refresh failure must still be shown on it.
+// Settled outcomes only: never an unconfirmed write (it may still land, so
+// sending must stay blocked) or one in flight.
+function isDismissable(outcome: StoredOutcome | undefined): boolean {
+  return (
+    outcome !== undefined &&
+    outcome.phase !== "unconfirmed" &&
+    outcome.phase !== "wallet" &&
+    outcome.phase !== "pending"
+  );
+}
+
+// Dismisses a settled outcome (the user moved on). While its refresh still
+// runs, only notes the request (finishWrite applies it), so a refresh failure
+// is still shown on the outcome.
 export function dismissOutcome(key: string): void {
   const write = writes.get(key);
-  const outcome = write?.outcome;
-  if (!write || !outcome || write.lock !== "idle" || outcome.phase === "unconfirmed") return;
-  if (outcome.phase === "wallet" || outcome.phase === "pending") return;
+  if (!write || !isDismissable(write.outcome)) return;
+  if (write.lock !== "idle") {
+    update(key, (w) => ({ ...w, dismissRequested: true }));
+    return;
+  }
   update(key, ({ lock }) => ({ lock }));
 }
 
