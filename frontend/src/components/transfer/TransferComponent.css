@@ -1,8 +1,6 @@
 /* Imported from styles/index.css, which fixes the cascade order. Do not import from TSX. */
 
 .transferCard {
-    --tint: #4cc9d9;
-    --tint-soft: rgba(76, 201, 217, 0.12);
     grid-column: 1;
 }
 

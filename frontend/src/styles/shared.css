@@ -1,95 +1,116 @@
 /* ---------- Cards ---------- */
 
+/* Flat printed card: an edge, no lift. */
 .card {
-    --tint: var(--accent);
-    --tint-soft: var(--accent-soft);
-
-    padding: 24px;
-    border: 1px solid var(--border);
+    padding: var(--space-6);
+    border: var(--line-thin) solid var(--color-line);
     border-radius: var(--radius-lg);
-    background:
-        linear-gradient(180deg, rgba(255, 255, 255, 0.025), transparent 120px),
-        var(--surface);
-    box-shadow: 0 24px 48px -32px rgba(0, 0, 0, 0.8);
+    background: var(--color-surface);
+    box-shadow: var(--elevation-none);
 }
 
 .card h2 {
-    margin-top: 2px;
-    font-size: 18px;
-    font-weight: 700;
-    letter-spacing: -0.2px;
+    margin-top: var(--space-0-5);
+    font-size: var(--text-xl);
 }
 
 .description {
-    margin-top: 16px;
-    color: var(--muted);
-    font-size: 14px;
-    line-height: 1.6;
+    margin-top: var(--space-4);
+    color: var(--color-ink-muted);
+    font-size: var(--text-md);
+    line-height: var(--leading-body);
 }
 
 .badge {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 6px 10px;
-    border: 1px solid var(--border-strong);
-    border-radius: 999px;
-    background: var(--surface-raised);
-    color: var(--muted);
-    font-size: 12px;
+    gap: var(--space-1-5);
+    padding: var(--space-1-5) var(--space-2-5);
+    border-radius: var(--radius-sm);
+    background: var(--color-sunken);
+    color: var(--color-ink-muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-label);
+    font-weight: var(--weight-mono);
     font-variant-numeric: tabular-nums;
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
     white-space: nowrap;
 }
 
+/* The one badge in the signature colour: the game is ready to play. */
 .badge.ready {
-    border-color: rgba(79, 214, 156, 0.3);
-    background: var(--success-soft);
-    color: var(--success);
+    background: var(--color-brand);
+    color: var(--color-on-brand);
 }
 
 .badge.admin {
-    border-color: rgba(242, 183, 96, 0.3);
-    background: var(--warning-soft);
-    color: var(--warning);
+    background: var(--color-ink);
+    color: var(--color-surface);
 }
 
 /* ---------- Buttons ---------- */
 
 .primaryButton,
-.secondaryButton {
+.secondaryButton,
+.walletButton {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 8px;
-    height: 44px;
-    margin-top: 20px;
-    padding: 0 20px;
-    border-radius: var(--radius-sm);
-    font-size: 14px;
-    font-weight: 600;
-    transition: filter 0.2s ease, transform 0.2s ease, border-color 0.2s ease;
+    gap: var(--space-2);
+    min-height: var(--size-control);
+    padding: var(--space-2) var(--space-5);
+    border-radius: var(--radius-md);
+    font-family: var(--font-display);
+    font-size: var(--text-md);
+    font-weight: var(--weight-strong);
+    line-height: var(--leading-tight);
+    letter-spacing: var(--tracking-display);
+    text-transform: uppercase;
+    transition:
+        background-color var(--duration-fast) var(--ease-out),
+        border-color var(--duration-fast) var(--ease-out),
+        color var(--duration-fast) var(--ease-out);
+}
+
+.primaryButton,
+.secondaryButton {
+    margin-top: var(--space-5);
 }
 
 .primaryButton {
     border: none;
-    background: var(--accent-gradient);
-    box-shadow: 0 8px 20px -10px rgba(124, 108, 255, 0.8);
-    color: white;
+    background: var(--color-brand);
+    color: var(--color-on-brand);
 }
 
-.primaryButton:hover:not(:disabled):not([aria-disabled='true']) {
-    filter: brightness(1.1);
-    transform: translateY(-1px);
+.secondaryButton,
+.walletButton {
+    border: var(--line-thin) solid var(--color-ink);
+    background: var(--color-surface);
+    color: var(--color-ink);
 }
 
-.secondaryButton {
-    border: 1px solid var(--border-strong);
-    background: var(--surface-raised);
-    color: var(--text);
+.primaryButton:hover:not(:disabled):not([aria-disabled='true']),
+.primaryButton:active:not(:disabled):not([aria-disabled='true']),
+.secondaryButton:hover:not(:disabled):not([aria-disabled='true']),
+.secondaryButton:active:not(:disabled):not([aria-disabled='true']),
+.walletButton:hover:not(:disabled):not([aria-disabled='true']),
+.walletButton:active:not(:disabled):not([aria-disabled='true']) {
+    border-color: var(--color-ink);
+    background: var(--color-ink);
+    color: var(--color-surface);
 }
 
-.secondaryButton:hover:not(:disabled):not([aria-disabled='true']) {
-    border-color: #3b4557;
+/* Unavailable or busy: a sunken slab. A secondary button keeps its edge. */
+.primaryButton:disabled,
+.primaryButton[aria-disabled='true'],
+.secondaryButton:disabled,
+.secondaryButton[aria-disabled='true'],
+.walletButton:disabled,
+.walletButton[aria-disabled='true'] {
+    background: var(--color-sunken);
+    color: var(--color-ink-muted);
 }
 
 .fullWidth {
@@ -98,18 +119,16 @@
 
 button:disabled {
     cursor: not-allowed;
-    opacity: 0.4;
-    box-shadow: none;
 }
 
 .spinner {
-    width: 14px;
-    height: 14px;
+    width: var(--space-3-5);
+    height: var(--space-3-5);
     flex-shrink: 0;
-    border: 2px solid rgba(255, 255, 255, 0.35);
-    border-top-color: white;
-    border-radius: 50%;
-    animation: spin 0.7s linear infinite;
+    border: var(--line-thick) solid currentColor;
+    border-top-color: transparent;
+    border-radius: var(--radius-pill);
+    animation: spin var(--duration-slow) linear infinite;
 }
 
 @keyframes spin {
@@ -123,21 +142,21 @@ button:disabled {
 .txHint,
 .txError,
 .txWarning {
-    margin-top: 14px;
-    font-size: 13px;
-    line-height: 1.5;
+    margin-top: var(--space-3-5);
+    font-size: var(--text-sm);
+    line-height: var(--leading-body);
 }
 
 .txWarning {
-    color: var(--warning);
+    color: var(--color-warning);
     overflow-wrap: anywhere;
 }
 
 .visuallyHidden {
     position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
+    width: var(--line-thin);
+    height: var(--line-thin);
+    margin: calc(var(--line-thin) * -1);
     padding: 0;
     overflow: hidden;
     clip-path: inset(50%);
@@ -146,26 +165,24 @@ button:disabled {
 }
 
 /* Hints tell the user what to do next, so they need body-text contrast:
-   --muted is 5.7:1 on the card surface (--subtle is 3.0:1). */
+   --color-ink-muted is 8.2:1 on a card and 7.0:1 on the page. */
 .txHint {
-    color: var(--muted);
+    color: var(--color-ink-muted);
 }
 
 .txError {
-    color: var(--danger);
+    color: var(--color-danger);
     overflow-wrap: anywhere;
 }
 
 .fieldOk {
-    color: var(--success);
+    color: var(--color-success);
 }
 
 /* Busy but still focusable (Retry, Check again, a card's send button while
    its write is in flight): in progress, not unavailable like :disabled */
 button[aria-disabled='true'] {
     cursor: progress;
-    opacity: 0.75;
-    box-shadow: none;
 }
 
 /* Sending paused while a write is unconfirmed, or on the wrong network:
@@ -180,46 +197,53 @@ button[aria-disabled='true'][aria-describedby~='wrong-network-hint'] {
 
 .formCard label {
     display: block;
-    margin-top: 18px;
-    margin-bottom: 7px;
-    color: #aab2c0;
-    font-size: 12px;
-    font-weight: 600;
+    margin-top: var(--space-5);
+    margin-bottom: var(--space-2);
+    color: var(--color-ink-muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-label);
+    font-weight: var(--weight-mono);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
 }
 
+/* Addresses and amounts are set in the mono face. */
 .formCard input {
     width: 100%;
-    height: 44px;
-    padding: 0 14px;
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-sm);
-    outline: none;
-    background: var(--field);
-    color: var(--text);
-    transition: border-color 0.2s ease, box-shadow 0.2s ease;
-}
-
-.formCard input:focus {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 3px var(--accent-soft);
+    height: var(--size-control);
+    padding: 0 var(--space-3-5);
+    border: var(--line-thin) solid var(--color-line-strong);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+    color: var(--color-ink);
+    font-family: var(--font-mono);
+    /* Not smaller: under 16px, iOS zooms the page on focus. */
+    font-size: var(--text-md);
+    font-weight: var(--weight-mono);
 }
 
 .formCard input::placeholder {
-    color: var(--subtle);
+    color: var(--color-ink-subtle);
+    opacity: 1;
 }
 
 .formCard input:disabled {
     cursor: not-allowed;
-    opacity: 0.45;
+    background: var(--color-sunken);
+    color: var(--color-ink-muted);
+}
+
+.formCard input:disabled::placeholder {
+    color: var(--color-ink-muted);
 }
 
 .formCard .fieldMessage {
-    margin-top: 7px;
-    font-size: 12px;
+    margin-top: var(--space-2);
+    font-size: var(--text-xs);
 }
 
 @media (max-width: 520px) {
     .card {
-        padding: 20px;
+        padding: var(--space-5);
     }
 }

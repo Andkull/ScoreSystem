@@ -5,20 +5,23 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: center;
-    gap: 10px;
-    padding: 22px 24px 30px;
-    border-top: 1px solid rgba(255, 255, 255, 0.04);
-    color: var(--subtle);
-    font-size: 12px;
+    gap: var(--space-2-5);
+    padding: var(--space-6) var(--space-6) var(--space-8);
+    border-top: var(--line-thin) solid var(--color-line);
+    color: var(--color-ink-muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-label);
+    font-weight: var(--weight-mono);
 }
 
 .footer code {
-    color: var(--muted);
+    color: var(--color-ink);
+    font-size: inherit;
 }
 
 .footerDot {
-    width: 3px;
-    height: 3px;
-    border-radius: 50%;
-    background: var(--subtle);
+    width: var(--space-1);
+    height: var(--space-1);
+    border-radius: var(--radius-pill);
+    background: currentColor;
 }

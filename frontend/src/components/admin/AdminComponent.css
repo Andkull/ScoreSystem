@@ -3,16 +3,13 @@
 /* ---------- Admin ---------- */
 
 .adminCard {
-    --tint: var(--warning);
-    --tint-soft: var(--warning-soft);
     grid-column: 1 / -1;
-    border-color: rgba(242, 183, 96, 0.22);
 }
 
 .adminFields {
     display: grid;
     grid-template-columns: 2fr 1fr;
-    gap: 0 18px;
+    gap: 0 var(--space-5);
 }
 
 @media (max-width: 860px) {

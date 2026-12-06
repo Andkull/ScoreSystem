@@ -7,13 +7,13 @@
 }
 
 .txStatus:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 4px;
+    outline: var(--focus-width) solid var(--color-focus);
+    outline-offset: var(--focus-offset);
     border-radius: var(--radius-sm);
 }
 
 .txHashLine {
-    margin-top: 4px;
+    margin-top: var(--space-1);
 }
 
 /* Shows the short form; the full hash (visually hidden) is what is copied. */
@@ -27,6 +27,6 @@
 }
 
 .txSuccess {
-    margin-top: 14px;
-    font-size: 13px;
+    margin-top: var(--space-3-5);
+    font-size: var(--text-sm);
 }

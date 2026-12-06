@@ -189,7 +189,7 @@ export function BodyComponent({ address }: BodyProps) {
             On-chain daily game
           </p>
           <h1>
-            Guess. Earn. <span className='gradientText'>Redeem.</span>
+            Guess. Earn. Redeem.
           </h1>
           <p className='heroText'>
             Guess the number once a day to earn points, send points to other
