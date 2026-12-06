@@ -90,7 +90,7 @@ describe('getErrorMessage: ScoreSystem custom errors', () => {
     ['OwnableInvalidOwner', [MEMBER], "That address can't become the admin."],
     ['GrantTooLarge', [51n, 50n], 'You can award at most 50 points at a time.'],
     ['RenounceDisabled', [], "Admin rights can't be given up, only handed over."],
-    ['NotRegistered', [], 'Register in your profile first.'],
+    ['NotRegistered', [], 'Register to play first.'],
     ['AlreadyRegistered', [], "You're already registered."],
     ['InvalidGuess', [4n], "This locked-in guess isn't 1–3, so it can't be revealed and counts as a loss."],
     ['ReceiverNotMember', [MEMBER], "This address isn't a registered member."],

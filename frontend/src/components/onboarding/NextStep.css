@@ -1,0 +1,105 @@
+/* Imported from styles/index.css, which fixes the cascade order. Do not import from TSX. */
+
+/* ---------- The next step ----------
+   The board's console on the way in: a rail of the four steps (they are a
+   sequence, so they are numbered) and the one thing to do now. */
+
+.nextStep {
+    display: grid;
+    gap: var(--space-5);
+}
+
+.stepRail {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2) var(--space-4);
+    list-style: none;
+    color: var(--color-ink-muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-label);
+    font-weight: var(--weight-mono);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+}
+
+.stepRailItem {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.stepRailMark {
+    width: var(--space-6);
+    height: var(--space-6);
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    border: var(--line-thin) solid var(--color-line-strong);
+    border-radius: var(--radius-sm);
+    letter-spacing: 0;
+    font-variant-numeric: tabular-nums;
+}
+
+/* The step in hand is the lit tile; the ones behind it are inked in. The
+   state is also in the mark itself (a tick) and in aria-current. */
+.stepRailItem.current {
+    color: var(--color-ink);
+}
+
+.stepRailItem.current .stepRailMark {
+    border-color: var(--color-brand);
+    background: var(--color-brand);
+    color: var(--color-on-brand);
+}
+
+.stepRailItem.done .stepRailMark {
+    border-color: var(--color-ink);
+    background: var(--color-ink);
+    color: var(--color-surface);
+}
+
+.stepBody {
+    display: grid;
+    gap: var(--space-4);
+}
+
+.stepBody h2 {
+    font-size: var(--text-xl);
+}
+
+.stepBody h2:focus {
+    outline: none;
+}
+
+.stepText {
+    max-width: var(--width-copy);
+    margin-top: var(--space-1-5);
+    color: var(--color-ink-muted);
+    font-size: var(--text-md);
+    line-height: var(--leading-body);
+    text-wrap: pretty;
+}
+
+.stepBody .txHint,
+.stepBody .txError {
+    margin-top: 0;
+}
+
+@media (min-width: 768px) {
+    .stepRail {
+        display: flex;
+        gap: var(--space-6);
+    }
+
+    /* Words on the left, the action on the right, on one line. */
+    .stepBody {
+        grid-template-columns: 1fr auto;
+        align-items: center;
+        column-gap: var(--space-8);
+    }
+
+    .stepBody .txHint,
+    .stepBody .txError {
+        grid-column: 1 / -1;
+    }
+}

@@ -20,6 +20,8 @@ import {
   userRejection,
   WAITING,
 } from '../../test/tx';
+import type { ComponentProps } from 'react';
+import type { NetworkState } from '../../hooks/useNetwork';
 import { BodyComponent } from './BodyComponent';
 import { playerData } from '../../test/fixtures';
 
@@ -57,6 +59,28 @@ vi.mock('../admin/AdminComponent', () => ({
   ),
 }));
 
+// The page body as App renders it for a wallet on the app's network; a test
+// overrides what it is about.
+const NETWORK: NetworkState = {
+  chainId: 31337,
+  chainUnknown: false,
+  wrongChain: false,
+  switching: false,
+  switchNetwork: async () => {},
+};
+
+function Body(props: Partial<ComponentProps<typeof BodyComponent>>) {
+  return (
+    <BodyComponent
+      walletInstalled
+      network={NETWORK}
+      connecting={false}
+      onConnect={async () => {}}
+      {...props}
+    />
+  );
+}
+
 const OWNER = '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266';
 const PLAYER = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
 
@@ -92,28 +116,28 @@ describe('BodyComponent admin gate', () => {
   });
 
   it("shows the admin panel to the contract's owner, with its grant cap", () => {
-    render(<BodyComponent address={OWNER} />);
+    render(<Body address={OWNER} />);
     expect(screen.getByTestId('admin-panel')).toHaveTextContent('max 50');
   });
 
   it('matches the owner regardless of address case', () => {
-    render(<BodyComponent address={OWNER.toLowerCase() as `0x${string}`} />);
+    render(<Body address={OWNER.toLowerCase() as `0x${string}`} />);
     expect(screen.getByTestId('admin-panel')).toBeInTheDocument();
   });
 
   it('hides the admin panel from any other account', () => {
-    render(<BodyComponent address={PLAYER} />);
+    render(<Body address={PLAYER} />);
     expect(screen.queryByTestId('admin-panel')).not.toBeInTheDocument();
   });
 
   it('hides the admin panel with no wallet connected', () => {
-    render(<BodyComponent />);
+    render(<Body />);
     expect(screen.queryByTestId('admin-panel')).not.toBeInTheDocument();
   });
 
   it('hides the admin panel until the config has loaded', () => {
     vi.mocked(useGameConfig).mockReturnValue(configState({ config: undefined }));
-    render(<BodyComponent address={OWNER} />);
+    render(<Body address={OWNER} />);
     expect(screen.queryByTestId('admin-panel')).not.toBeInTheDocument();
   });
 
@@ -125,13 +149,12 @@ describe('BodyComponent admin gate', () => {
         error: { unreachable: false, message: 'Something went wrong.', attempt: 1 },
       }),
     );
-    render(<BodyComponent address={OWNER} />);
+    render(<Body address={OWNER} />);
     expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong.');
     expect(screen.queryByTestId('admin-panel')).not.toBeInTheDocument();
     expect(screen.getByTestId('game-card')).toBeInTheDocument();
-    expect(screen.getByTestId('transfer-card')).toBeInTheDocument();
     expect(screen.getByTestId('reward-card')).toBeInTheDocument();
-    expect(screen.getByText('Your Profile')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Your standing' })).toBeInTheDocument();
   });
 
   // The reveal window countdown (#18).
@@ -142,7 +165,7 @@ describe('BodyComponent admin gate', () => {
       error: undefined,
       refresh: vi.fn(async () => {}),
     });
-    render(<BodyComponent address={PLAYER} />);
+    render(<Body address={PLAYER} />);
     expect(screen.getByTestId('game-card')).toHaveAttribute('data-latest-block', '42');
   });
 });
@@ -170,7 +193,7 @@ describe('BodyComponent chain status', () => {
 
   it('shows nothing extra while the config loads fine', () => {
     vi.mocked(useGameConfig).mockReturnValue(configState());
-    render(<BodyComponent />);
+    render(<Body />);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Retry/ })).not.toBeInTheDocument();
   });
@@ -180,7 +203,7 @@ describe('BodyComponent chain status', () => {
     vi.mocked(useGameConfig).mockReturnValue(
       configState({ config: undefined, error: UNREACHABLE, retry }),
     );
-    render(<BodyComponent address={OWNER} />);
+    render(<Body address={OWNER} />);
 
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent("Can't reach the local chain");
@@ -203,7 +226,7 @@ describe('BodyComponent chain status', () => {
     vi.mocked(useGameConfig).mockReturnValue(
       configState({ config: undefined, error: UNREACHABLE }),
     );
-    render(<BodyComponent />);
+    render(<Body />);
     expect(screen.getByRole('alert')).toHaveTextContent("Can't reach Sepolia");
   });
 
@@ -212,7 +235,7 @@ describe('BodyComponent chain status', () => {
     vi.mocked(useGameConfig).mockReturnValue(
       configState({ config: undefined, error: UNREACHABLE }),
     );
-    render(<BodyComponent />);
+    render(<Body />);
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent("Can't reach the local chain");
     expect(alert).toHaveTextContent('Start Anvil');
@@ -225,7 +248,7 @@ describe('BodyComponent chain status', () => {
         error: { unreachable: false, message: 'owner() reverted', attempt: 1 },
       }),
     );
-    render(<BodyComponent />);
+    render(<Body />);
 
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent("Couldn't load the game settings");
@@ -237,13 +260,13 @@ describe('BodyComponent chain status', () => {
     vi.mocked(useGameConfig).mockReturnValue(
       configState({ config: undefined, error: UNREACHABLE }),
     );
-    const { rerender } = render(<BodyComponent />);
+    const { rerender } = render(<Body />);
     const first = screen.getByRole('alert');
 
     vi.mocked(useGameConfig).mockReturnValue(
       configState({ config: undefined, error: { ...UNREACHABLE, attempt: 2 } }),
     );
-    rerender(<BodyComponent />);
+    rerender(<Body />);
 
     const second = screen.getByRole('alert');
     // A new node is what makes screen readers announce it again.
@@ -256,7 +279,7 @@ describe('BodyComponent chain status', () => {
     vi.mocked(useGameConfig).mockReturnValue(
       configState({ config: undefined, error: UNREACHABLE, retrying: true, retry }),
     );
-    render(<BodyComponent />);
+    render(<Body />);
 
     const button = screen.getByRole('button', { name: /Retrying/ });
     expect(button).toHaveAttribute('aria-disabled', 'true');
@@ -270,11 +293,11 @@ describe('BodyComponent chain status', () => {
     vi.mocked(useGameConfig).mockReturnValue(
       configState({ config: undefined, error: UNREACHABLE }),
     );
-    const { rerender } = render(<BodyComponent />);
+    const { rerender } = render(<Body />);
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
     vi.mocked(useGameConfig).mockReturnValue(configState());
-    rerender(<BodyComponent />);
+    rerender(<Body />);
 
     expect(screen.getByRole('main')).toHaveFocus();
   });
@@ -282,22 +305,22 @@ describe('BodyComponent chain status', () => {
   it("doesn't steal focus on a later recovery after a retry failed again", async () => {
     const failing = configState({ config: undefined, error: UNREACHABLE });
     vi.mocked(useGameConfig).mockReturnValue(failing);
-    const { rerender } = render(<BodyComponent />);
+    const { rerender } = render(<Body />);
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
     // The retry runs, then settles with the error still there.
     vi.mocked(useGameConfig).mockReturnValue({ ...failing, retrying: true });
-    rerender(<BodyComponent />);
+    rerender(<Body />);
     vi.mocked(useGameConfig).mockReturnValue({
       ...failing,
       error: { ...UNREACHABLE, attempt: 2 },
     });
-    rerender(<BodyComponent />);
+    rerender(<Body />);
 
     // The user moves on; later the read recovers by other means.
     (document.activeElement as HTMLElement).blur();
     vi.mocked(useGameConfig).mockReturnValue(configState());
-    rerender(<BodyComponent />);
+    rerender(<Body />);
 
     expect(screen.getByRole('main')).not.toHaveFocus();
   });
@@ -311,7 +334,7 @@ describe('BodyComponent chain status', () => {
       error: 'Something went wrong.',
       refresh,
     });
-    render(<BodyComponent address={PLAYER} />);
+    render(<Body address={PLAYER} />);
 
     expect(screen.getByText(/Could not load player data/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -328,7 +351,7 @@ describe('BodyComponent chain status', () => {
       error: "Can't reach the chain.",
       refresh: vi.fn(async () => {}),
     });
-    render(<BodyComponent address={PLAYER} />);
+    render(<Body address={PLAYER} />);
     expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(1);
   });
 });
@@ -349,7 +372,7 @@ describe('BodyComponent registration', () => {
   it('goes awaiting wallet → pending with hash → confirmed', async () => {
     const write = controlledWrite<TransactionReceipt>();
     vi.mocked(registerPlayer).mockImplementation(write.impl);
-    render(<BodyComponent address={PLAYER} />);
+    render(<Body address={PLAYER} />);
     const user = userEvent.setup();
 
     await user.click(registerButton());
@@ -386,7 +409,7 @@ describe('BodyComponent registration', () => {
       refresh,
     });
     vi.mocked(registerPlayer).mockResolvedValue({} as TransactionReceipt);
-    render(<BodyComponent address={PLAYER} />);
+    render(<Body address={PLAYER} />);
 
     await userEvent.setup().click(registerButton());
     const success = await screen.findByText("You're registered. Pick a number to play.");
@@ -397,7 +420,7 @@ describe('BodyComponent registration', () => {
   it('re-enables the button after a rejected wallet prompt', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.mocked(registerPlayer).mockRejectedValue(userRejection());
-    render(<BodyComponent address={PLAYER} />);
+    render(<Body address={PLAYER} />);
     const user = userEvent.setup();
 
     await user.click(registerButton());
@@ -421,12 +444,159 @@ describe('BodyComponent live updates', () => {
   });
 
   it('watches for changes made by others while an account is connected', () => {
-    render(<BodyComponent address={PLAYER} />);
+    render(<Body address={PLAYER} />);
     expect(useLiveUpdates).toHaveBeenCalledWith(PLAYER);
   });
 
   it('watches nothing with no wallet connected', () => {
-    render(<BodyComponent />);
+    render(<Body />);
     expect(useLiveUpdates).toHaveBeenCalledWith(undefined);
+  });
+});
+
+describe('BodyComponent game-first layout', () => {
+  const WRONG: NetworkState = { ...NETWORK, chainId: 1, wrongChain: true };
+
+  function playerState(player: ReturnType<typeof playerData> | undefined, error?: string) {
+    vi.mocked(usePlayerData).mockReturnValue({
+      latestBlock: undefined,
+      player,
+      error,
+      refresh: vi.fn(async () => {}),
+    });
+  }
+
+  beforeEach(() => {
+    vi.mocked(useGameConfig).mockReturnValue(configState());
+    playerState(undefined);
+  });
+
+  const stepHeading = () => screen.getByRole('heading', { level: 2, name: /wallet|network|player|register/i });
+  const currentStep = () => screen.getByRole('listitem', { current: 'step' });
+
+  it('without a wallet extension: the one action is to install one', () => {
+    render(<Body walletInstalled={false} />);
+    expect(stepHeading()).toHaveTextContent('Get a wallet');
+    expect(screen.getByRole('link', { name: /Install MetaMask/ })).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(currentStep()).toHaveTextContent('Wallet');
+    expect(screen.queryByTestId('game-card')).not.toBeInTheDocument();
+  });
+
+  it('with a wallet and no account: the one action is to connect', async () => {
+    const onConnect = vi.fn(async () => {});
+    render(<Body onConnect={onConnect} />);
+    expect(screen.getByRole('heading', { level: 1, name: 'Play today' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Connect wallet' }));
+    expect(onConnect).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the connect button focusable but inert while the wallet prompt is open', async () => {
+    const onConnect = vi.fn(async () => {});
+    render(<Body onConnect={onConnect} connecting />);
+    const button = screen.getByRole('button', { name: 'Connecting...' });
+    expectBusy(button);
+    await userEvent.click(button);
+    expect(onConnect).not.toHaveBeenCalled();
+  });
+
+  it('shows what the last connect attempt said by the connect button', () => {
+    render(<Body walletNotice={{ tone: 'info', text: 'Connection request cancelled.' }} />);
+    expect(screen.getByText('Connection request cancelled.')).toHaveAttribute('role', 'status');
+  });
+
+  it('a new account on the wrong network: the one action is to switch', () => {
+    playerState(playerData({ registered: false }));
+    render(<Body address={PLAYER} network={WRONG} />);
+    expect(screen.getByRole('region', { name: 'Wrong network' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Switch to Anvil' })).toHaveClass('primaryButton');
+    expect(currentStep()).toHaveTextContent('Network');
+    expect(screen.queryByRole('button', { name: /regist/i })).not.toBeInTheDocument();
+  });
+
+  it("offers nothing while the player's record is read, so Register can't flash", () => {
+    render(<Body address={PLAYER} />);
+    expect(stepHeading()).toHaveTextContent('Finding your player');
+    expect(document.querySelector('.primaryButton')).not.toBeInTheDocument();
+  });
+
+  it('an unregistered account: the one action is to register, the stakes under it', () => {
+    playerState(playerData({ registered: false }));
+    render(<Body address={PLAYER} />);
+    expect(screen.getByRole('button', { name: 'Register to play' })).toBeInTheDocument();
+    expect(currentStep()).toHaveTextContent('Register');
+    const rules = screen.getByRole('region', { name: 'How it works' });
+    expect(rules).toHaveTextContent('+7');
+    expect(screen.queryByTestId('reward-card')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('transfer-card')).not.toBeInTheDocument();
+  });
+
+  it('a registered player gets the game, their standing and the reward', () => {
+    playerState(playerData({ score: 20n }));
+    render(<Body address={PLAYER} />);
+    expect(screen.getByTestId('game-card')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Your standing' })).toHaveTextContent('Your points20');
+    expect(screen.getByTestId('reward-card')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'How it works' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Steps to your first guess' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the game in view for a registered player on the wrong network, with the notice above it', () => {
+    playerState(playerData());
+    render(<Body address={PLAYER} network={WRONG} />);
+    expect(screen.getByTestId('game-card')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Switch to Anvil' })).toBeInTheDocument();
+  });
+
+  it('keeps the game when a background read of a registered player fails', () => {
+    playerState(playerData());
+    const { rerender } = render(<Body address={PLAYER} />);
+    playerState(undefined, 'The chain did not answer.');
+    rerender(<Body address={PLAYER} />);
+    expect(screen.getByTestId('game-card')).toBeInTheDocument();
+    expect(screen.getByText(/Could not load player data/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+
+  it('offers sending points with the first points, and keeps it after they are gone', () => {
+    playerState(playerData({ score: 0n }));
+    const { rerender } = render(<Body address={PLAYER} />);
+    expect(screen.queryByTestId('transfer-card')).not.toBeInTheDocument();
+
+    playerState(playerData({ score: 10n }));
+    rerender(<Body address={PLAYER} />);
+    expect(screen.getByTestId('transfer-card')).toBeInTheDocument();
+
+    playerState(playerData({ score: 0n }));
+    rerender(<Body address={PLAYER} />);
+    expect(screen.getByTestId('transfer-card')).toBeInTheDocument();
+  });
+
+  it('shows the admin desk to an owner who has not registered, not before the network is right', () => {
+    playerState(playerData({ registered: false }));
+    const { rerender } = render(<Body address={OWNER} />);
+    expect(screen.getByTestId('admin-panel')).toBeInTheDocument();
+    rerender(<Body address={OWNER} network={WRONG} />);
+    expect(screen.queryByTestId('admin-panel')).not.toBeInTheDocument();
+  });
+
+  it('keeps the register outcome the same element as the steps give way to the game', async () => {
+    const registered = playerData();
+    const refresh = vi.fn(async () => {
+      vi.mocked(usePlayerData).mockReturnValue({ latestBlock: undefined, player: registered, error: undefined, refresh });
+    });
+    vi.mocked(usePlayerData).mockReturnValue({
+      latestBlock: undefined,
+      player: { ...registered, registered: false },
+      error: undefined,
+      refresh,
+    });
+    vi.mocked(registerPlayer).mockResolvedValue({} as TransactionReceipt);
+    render(<Body address={PLAYER} />);
+    const status = document.querySelector('.txStatus');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Register to play' }));
+    await screen.findByText("You're registered. Pick a number to play.");
+    expect(screen.getByTestId('game-card')).toBeInTheDocument();
+    expect(document.querySelector('.txStatus')).toBe(status);
   });
 });

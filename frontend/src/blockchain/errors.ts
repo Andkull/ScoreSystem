@@ -31,7 +31,7 @@ const customErrorMessages: {
   OwnableInvalidOwner: () => "That address can't become the admin.",
   GrantTooLarge: ([, max]) => `You can award at most ${max} points at a time.`,
   RenounceDisabled: () => "Admin rights can't be given up, only handed over.",
-  NotRegistered: () => "Register in your profile first.",
+  NotRegistered: () => "Register to play first.",
   AlreadyRegistered: () => "You're already registered.",
   // Only reachable on reveal since #2: commit takes a hash, not a guess.
   InvalidGuess: () =>

@@ -2,7 +2,7 @@
 
 /* Flat printed card: an edge, no lift. */
 .card {
-    padding: var(--space-6);
+    padding: var(--space-5);
     border: var(--line-thin) solid var(--color-line);
     border-radius: var(--radius-lg);
     background: var(--color-surface);
@@ -73,6 +73,16 @@
         color var(--duration-fast) var(--ease-out);
 }
 
+/* The install step's action is a link in the same skin. */
+a.primaryButton {
+    text-decoration: none;
+}
+
+a.primaryButton:focus-visible {
+    outline: var(--focus-width) solid var(--color-focus);
+    outline-offset: var(--focus-offset);
+}
+
 .primaryButton {
     border: none;
     background: var(--color-brand);
@@ -106,10 +116,6 @@
 .walletButton[aria-disabled='true'] {
     background: var(--color-sunken);
     color: var(--color-ink-muted);
-}
-
-.fullWidth {
-    width: 100%;
 }
 
 button:disabled {
@@ -249,12 +255,13 @@ button[aria-disabled='true'][aria-describedby~='wrong-network-hint'] {
 
 /* The space above a button belongs to the place it sits in, not to the
    button: here, the form. */
-.formCard > .primaryButton {
+.formCard > .primaryButton,
+.formCard > .secondaryButton {
     margin-top: var(--space-5);
 }
 
-@media (max-width: 520px) {
+@media (min-width: 768px) {
     .card {
-        padding: var(--space-5);
+        padding: var(--space-6);
     }
 }

@@ -92,13 +92,6 @@ export function TransferComponent({
         Send some of your points to another registered member.
       </p>
 
-      {!address && (
-        <p className='txHint'>Connect your wallet to transfer points.</p>
-      )}
-      {address && player && !registered && (
-        <p className='txHint'>Register in your profile to transfer points.</p>
-      )}
-
       <label htmlFor='transferRecipient'>Member address</label>
       <input
         id='transferRecipient'

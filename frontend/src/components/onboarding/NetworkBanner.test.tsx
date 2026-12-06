@@ -71,3 +71,12 @@ describe('NetworkBanner', () => {
     expect(screen.getByText("Couldn't switch networks: boom")).toHaveAttribute('role', 'alert');
   });
 });
+
+describe('NetworkBanner as a step', () => {
+  it("is the page's one primary action while it shows", () => {
+    renderBanner();
+    expect(screen.getByRole('button', { name: `Switch to ${APP_NAME}` })).toHaveClass(
+      'primaryButton',
+    );
+  });
+});

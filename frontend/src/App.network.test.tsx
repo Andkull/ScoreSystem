@@ -1,15 +1,17 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { chainConfig } from './blockchain/chainConfig';
-import { registerPlayer } from './blockchain/contractFunctions';
+import { connectWallet, registerPlayer } from './blockchain/contractFunctions';
 import { useGameConfig } from './hooks/useGameConfig';
 import { usePlayerData } from './hooks/usePlayerData';
 import { playerData } from './test/fixtures';
+import { emitChainChanged, installWallet, WALLET_ACCOUNT } from './test/wallet';
 
-// The real wallet and network hooks, header, banner and body; only the chain
-// reads and the contract write are mocked. The cards have their own tests.
+// The real wallet and network hooks, header, steps and body; only the chain
+// reads and the contract write are mocked. The cards have their own tests
+// (and App.onboarding.test.tsx runs the page with the real ones).
 vi.mock('./blockchain/contractFunctions', () => ({
   connectWallet: vi.fn(),
   registerPlayer: vi.fn(),
@@ -24,29 +26,12 @@ vi.mock('./components/transfer/TransferComponent', () => ({
 vi.mock('./components/reward/RewardComponent', () => ({ RewardComponent: () => null }));
 vi.mock('./components/admin/AdminComponent', () => ({ AdminComponent: () => null }));
 
-const PLAYER = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
 const APP_HEX = `0x${chainConfig.chainId.toString(16)}`;
 const APP_NAME = chainConfig.chain.name;
 
-function installWallet(chainHex: string, onSwitch: () => unknown = () => null) {
-  window.ethereum = {
-    request: vi.fn(async ({ method }: { method: string }) => {
-      if (method === 'eth_accounts') return [PLAYER];
-      if (method === 'eth_chainId') return chainHex;
-      if (method === 'wallet_switchEthereumChain') return onSwitch();
-      throw Object.assign(new Error(`unexpected ${method}`), { code: -32601 });
-    }),
-    on: vi.fn(),
-    removeListener: vi.fn(),
-  } as unknown as typeof window.ethereum;
-}
-
-function emitChainChanged(hex: string) {
-  for (const [event, handler] of vi.mocked(window.ethereum!.on).mock.calls) {
-    if (event === 'chainChanged') (handler as (id: string) => void)(hex);
-  }
-}
-
+// The header's network label: the one status region outside the page body.
+const networkPill = () =>
+  within(screen.getByRole('banner')).getByRole('status');
 const registerButton = () => screen.getByRole('button', { name: /register/i });
 
 describe('App network guard', () => {
@@ -80,27 +65,28 @@ describe('App network guard', () => {
     render(<App />);
 
     await waitFor(() => expect(registerButton()).not.toHaveAttribute('aria-disabled'));
-    expect(screen.getByText(`Network: ${APP_NAME}`)).toBeInTheDocument();
+    expect(networkPill()).toHaveTextContent(`Network: ${APP_NAME}`);
     expect(screen.queryByRole('region', { name: 'Wrong network' })).not.toBeInTheDocument();
   });
 
-  it('on the wrong chain: banner, network named in text, writes disabled with a reason', async () => {
+  it('on the wrong chain: the switch step is the one action, the network is named in text', async () => {
     installWallet('0x1');
     render(<App />);
 
-    expect(await screen.findByRole('region', { name: 'Wrong network' })).toBeInTheDocument();
-    expect(screen.getByText(/^Network:/)).toHaveTextContent('Network: Ethereum mainnet (wrong network)');
-    // aria-disabled, not disabled: the button keeps keyboard focus.
-    expect(registerButton()).toHaveAttribute('aria-disabled', 'true');
-    const reasonId = registerButton().getAttribute('aria-describedby');
-    expect(reasonId).toBeTruthy();
-    expect(document.getElementById(reasonId!)).toHaveTextContent('sending is paused');
-
-    await userEvent.click(registerButton());
+    const notice = await screen.findByRole('region', { name: 'Wrong network' });
+    // In the page, not the header: it is the step in hand.
+    expect(screen.getByRole('main')).toContainElement(notice);
+    expect(networkPill()).toHaveTextContent('Network: Ethereum mainnet (wrong network)');
+    // Nothing can be sent, so nothing to send is offered: Switch is the only
+    // primary action, and it says why.
+    expect(screen.queryByRole('button', { name: /register/i })).not.toBeInTheDocument();
+    const primaries = [...document.querySelectorAll('.primaryButton')];
+    expect(primaries).toEqual([screen.getByRole('button', { name: `Switch to ${APP_NAME}` })]);
+    expect(document.getElementById('wrong-network-hint')).toHaveTextContent('sending is paused');
     expect(registerPlayer).not.toHaveBeenCalled();
   });
 
-  it('re-enables writes when the wallet moves to the app chain', async () => {
+  it('moves on to registering when the wallet moves to the app chain', async () => {
     installWallet('0x1');
     render(<App />);
     await screen.findByRole('region', { name: 'Wrong network' });
@@ -112,17 +98,37 @@ describe('App network guard', () => {
     expect(registerButton()).not.toHaveAttribute('aria-describedby');
   });
 
-  it('after a successful switch, focus moves from the Switch button to the network label', async () => {
+  it('after a successful switch, focus moves from the Switch button to the next step', async () => {
     installWallet('0x1');
     render(<App />);
     const switchButton = await screen.findByRole('button', { name: `Switch to ${APP_NAME}` });
     switchButton.focus();
 
-    // The wallet confirms the switch: the banner (and its button) goes away.
+    // The wallet confirms the switch: the notice (and its button) goes away.
     act(() => emitChainChanged(APP_HEX));
 
     expect(screen.queryByRole('button', { name: /Switch to/ })).not.toBeInTheDocument();
-    expect(screen.getByText(`Network: ${APP_NAME}`)).toHaveFocus();
+    expect(screen.getByRole('heading', { name: 'Register to play' })).toHaveFocus();
+  });
+
+  it('after connecting from the step, focus moves to the next step across the account change', async () => {
+    installWallet(APP_HEX, { accounts: [] });
+    vi.mocked(connectWallet).mockResolvedValue(WALLET_ACCOUNT);
+    render(<App />);
+
+    // userEvent focuses the button it clicks; connecting remounts the body.
+    await userEvent.click(await screen.findByRole('button', { name: 'Connect wallet' }));
+
+    expect(await screen.findByRole('heading', { name: 'Register to play' })).toHaveFocus();
+  });
+
+  it('asks to connect first when the wallet is on the wrong chain with no account', async () => {
+    installWallet('0x1', { accounts: [] });
+    render(<App />);
+
+    expect(await screen.findByRole('button', { name: 'Connect wallet' })).toBeInTheDocument();
+    await waitFor(() => expect(networkPill()).toHaveTextContent('(wrong network)'));
+    expect(screen.queryByRole('region', { name: 'Wrong network' })).not.toBeInTheDocument();
   });
 
   it("doesn't move focus when the wallet switches while nothing has focus", async () => {
@@ -151,8 +157,10 @@ describe('App network guard', () => {
   });
 
   it('a rejected switch keeps the page usable and says so plainly', async () => {
-    installWallet('0x1', () => {
-      throw Object.assign(new Error('User rejected the request.'), { code: 4001 });
+    installWallet('0x1', {
+      onSwitch: () => {
+        throw Object.assign(new Error('User rejected the request.'), { code: 4001 });
+      },
     });
     render(<App />);
     const user = userEvent.setup();

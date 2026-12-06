@@ -1,0 +1,178 @@
+/* Imported from styles/index.css, which fixes the cascade order. Do not import from TSX. */
+
+/* ---------- The board ----------
+   The hero (docs/design/directions.md, C; docs/design/references/notes.md:
+   "the daily guess should be the hero, not a form"). A dark split-flap face
+   over a light console: the face shows, the console says and does. Written
+   for a 360px screen first; wider screens put the headline beside the tiles. */
+
+.board {
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+}
+
+.boardFace {
+    display: grid;
+    gap: var(--space-4);
+    padding: var(--space-4);
+    background: var(--color-board);
+    color: var(--color-on-board);
+}
+
+.boardTop {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-4);
+    min-height: var(--space-7);
+}
+
+.boardLabel {
+    color: var(--color-on-board-muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-label);
+    font-weight: var(--weight-mono);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+}
+
+.boardDisplay {
+    display: grid;
+    gap: var(--space-4);
+}
+
+/* Two words of five flaps. Each word is a container, so a flap's letter is
+   sized from the word's width at every screen size. */
+.flapHeadline {
+    display: grid;
+    gap: var(--space-1-5);
+}
+
+.flapHeadline:focus {
+    outline: none;
+}
+
+/* Takes focus when the last step hands over to the game. */
+.flapHeadline:focus-visible {
+    outline: var(--focus-width) solid var(--color-focus-on-board);
+    outline-offset: var(--focus-offset);
+}
+
+.flapWord {
+    container-type: inline-size;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: var(--space-1);
+}
+
+.flap,
+.idleTiles span {
+    position: relative;
+    display: grid;
+    place-items: center;
+    border-radius: var(--radius-sm);
+    background: var(--color-board-tile);
+    font-family: var(--font-display);
+    font-weight: var(--weight-display);
+    line-height: var(--leading-flat);
+    font-variant-numeric: tabular-nums;
+}
+
+.flap {
+    aspect-ratio: 4 / 5;
+    color: var(--color-on-board);
+    font-size: 17cqi;
+}
+
+/* The split between the two flaps, across the letter. */
+.flap::after,
+.idleTiles span::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 0;
+    right: 0;
+    border-top: var(--line-thin) solid var(--color-board);
+    pointer-events: none;
+}
+
+/* The numbers as a still, before they can be picked: muted, not grey slabs. */
+.idleTiles {
+    container-type: inline-size;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-2);
+}
+
+.idleTiles span {
+    aspect-ratio: 4 / 3;
+    border-radius: var(--radius-md);
+    color: var(--color-on-board-muted);
+    font-size: 17cqi;
+}
+
+.boardConsole {
+    padding: var(--space-5) var(--space-4);
+    border: var(--line-thin) solid var(--color-line);
+    border-top: none;
+    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+    background: var(--color-surface);
+}
+
+/* What follows the board on the page: the register outcome, a failed read. */
+.boardTail > :first-child {
+    margin-top: 0;
+}
+
+.boardTail:not(:empty) {
+    padding: 0 var(--space-4);
+}
+
+@media (min-width: 768px) {
+    .boardFace {
+        gap: var(--space-5);
+        padding: var(--space-6);
+    }
+
+    /* Headline and tiles side by side, both resting on the bottom edge. */
+    .boardDisplay {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        align-items: end;
+        gap: var(--space-8);
+    }
+
+    .flapHeadline {
+        gap: var(--space-2);
+    }
+
+    .flapWord {
+        gap: var(--space-1-5);
+    }
+
+    .boardConsole {
+        padding: var(--space-6);
+    }
+
+    .boardTail:not(:empty) {
+        padding: 0 var(--space-6);
+    }
+}
+
+@media (min-width: 1280px) {
+    .boardFace {
+        padding: var(--space-8);
+    }
+
+    .boardDisplay {
+        gap: var(--space-12);
+    }
+
+    .boardConsole {
+        padding: var(--space-6) var(--space-8);
+    }
+
+    .boardTail:not(:empty) {
+        padding: 0 var(--space-8);
+    }
+}

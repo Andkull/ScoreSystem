@@ -186,17 +186,14 @@ describe('GameComponent', () => {
   });
 
   describe('before playing', () => {
-    it('asks to connect a wallet and disables the game without one', () => {
-      renderGame({ address: undefined, player: undefined });
-      expect(screen.getByText('Connect your wallet to play.')).toBeInTheDocument();
+    // The steps before the first guess (connect, register) are the page's
+    // (NextStep); the game only shows for a registered player. It still
+    // holds back if it is ever shown without one.
+    it('lets nothing be sent while the player is not known', () => {
+      renderGame({ player: undefined });
       expect(numberButton(1)).toBeDisabled();
       expect(lockInButton()).toBeDisabled();
-    });
-
-    it('asks an unregistered player to register first', () => {
-      renderGame({ player: player({ registered: false }) });
-      expect(screen.getByText('Register in your profile to play.')).toBeInTheDocument();
-      expect(numberButton(2)).toBeDisabled();
+      expect(screen.queryByText(/connect your wallet|register in your profile/i)).not.toBeInTheDocument();
     });
 
     it('needs a number before Lock in guess is enabled', async () => {
@@ -247,6 +244,57 @@ describe('GameComponent', () => {
       renderGame({ player: player({ registered: false }), cooldownTime: 0n });
       expect(screen.getByText('No cooldown')).toBeInTheDocument();
       expect(screen.queryByText('0h cooldown')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('the board headline', () => {
+    const headline = () => screen.getByRole('heading', { level: 1 });
+    const flaps = () =>
+      [...document.querySelectorAll('.flapWord')].map((word) => word.textContent?.trim());
+
+    it('asks for a pick when the game is ready', () => {
+      renderGame();
+      expect(headline()).toHaveAccessibleName('Pick one');
+      expect(flaps()).toEqual(['PICK', 'ONE']);
+    });
+
+    it('becomes a clock during the cooldown, under a title that holds still', () => {
+      renderGame({
+        player: player({
+          lastPlayed: NOW_SECONDS - 60n,
+          nextPlayAt: NOW_SECONDS - 60n + ONE_DAY,
+        }),
+      });
+      expect(headline()).toHaveAccessibleName('Next play');
+      expect(flaps()).toEqual(['23H', '59M']);
+    });
+
+    it('says the guess is in while it waits to be revealed', () => {
+      const hash = seedSecret(2n);
+      renderGame({ player: committedPlayer(hash), latestBlock: COMMIT_BLOCK });
+      expect(headline()).toHaveAccessibleName('All in');
+      expect(flaps()).toEqual(['ALL', 'IN']);
+    });
+
+    it('holds while a write is sent, then lands on the result', async () => {
+      const hash = seedSecret(2n);
+      const tx = controlledWrite<typeof LOSS>();
+      vi.mocked(revealGuess).mockImplementation(tx.impl);
+      const { user } = renderGame({ player: committedPlayer(hash), latestBlock: COMMIT_BLOCK });
+
+      await user.click(revealButton());
+      expect(flaps()).toEqual(['HOLD', 'TIGHT']);
+
+      tx.resolve(LOSS);
+      expect(await screen.findByText('You guessed 2, the number was 3.')).toBeInTheDocument();
+      expect(headline()).toHaveAccessibleName('No luck');
+      expect(flaps()).toEqual(['NO', 'LUCK']);
+    });
+
+    it('says so when the reveal window has passed', () => {
+      const hash = seedSecret(2n);
+      renderGame({ player: committedPlayer(hash, { commitExpired: true }), latestBlock: COMMIT_BLOCK });
+      expect(flaps()).toEqual(['TOO', 'LATE']);
     });
   });
 

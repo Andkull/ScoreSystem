@@ -1,9 +1,10 @@
-import { useMemo } from 'react'
+import { useMemo, useRef } from 'react'
 import './styles/index.css'
 import { scoreSystemAddress } from './blockchain/contract'
-import { chain } from './blockchain/viem'
+import { chain, hasWallet } from './blockchain/viem'
 import { BodyComponent } from './components/body/BodyComponent'
 import { HeaderComponent } from './components/header/HeaderComponent'
+import { StepFocusContext } from './components/onboarding/stepFocus'
 import { useNetwork } from './hooks/useNetwork'
 import { useWallet } from './hooks/useWallet'
 import { SceneMount } from './scene/SceneMount'
@@ -25,18 +26,32 @@ function App() {
     [wrongChain],
   )
 
+  // Whether a step's action had keyboard focus as it went away (stepFocus).
+  // Here, above the account-keyed body: connecting remounts that subtree.
+  const stepFocus = useRef(false)
+
   return <WriteGateContext value={writeGate}>
+  <StepFocusContext value={stepFocus}>
+  {/* Without an account the connect step, by its button, shows the notice. */}
   <HeaderComponent
     address={address}
     connecting={connecting}
-    notice={notice}
+    notice={address ? notice : undefined}
     onConnect={connect}
     network={network}
   ></HeaderComponent>
   {/* The 3D slot holds a placeholder until the board (#39): only with ?scene */}
   {scenePreviewRequested(window.location.search) && <SceneMount />}
   {/* Keyed by account so results and errors reset when the wallet switches */}
-  <BodyComponent key={address} address={address}></BodyComponent>
+  <BodyComponent
+    key={address}
+    address={address}
+    walletInstalled={hasWallet()}
+    network={network}
+    connecting={connecting}
+    onConnect={connect}
+    walletNotice={notice}
+  ></BodyComponent>
   <footer className='footer'>
     <span>
       Contract <code title={scoreSystemAddress}>{shortenAddress(scoreSystemAddress)}</code>
@@ -44,6 +59,7 @@ function App() {
     <span className='footerDot' aria-hidden='true' />
     <span>{chain.name} (chain {chain.id})</span>
   </footer>
+  </StepFocusContext>
   </WriteGateContext>
 }
 

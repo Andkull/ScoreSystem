@@ -6,6 +6,8 @@ import type { PlayerData } from '../../blockchain/contractFunctions';
 import { getGameConfig, getPlayerData } from '../../blockchain/contractFunctions';
 import { playerData } from '../../test/fixtures';
 import { createQueryWrapper } from '../../test/queryWrapper';
+import type { ComponentProps } from 'react';
+import type { NetworkState } from '../../hooks/useNetwork';
 import { BodyComponent } from './BodyComponent';
 
 // Real hooks and a real QueryClient; only the chain calls are mocked.
@@ -37,6 +39,28 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
+// The page body as App renders it for a wallet on the app's network; a test
+// overrides what it is about.
+const NETWORK: NetworkState = {
+  chainId: 31337,
+  chainUnknown: false,
+  wrongChain: false,
+  switching: false,
+  switchNetwork: async () => {},
+};
+
+function Body(props: Partial<ComponentProps<typeof BodyComponent>>) {
+  return (
+    <BodyComponent
+      walletInstalled
+      network={NETWORK}
+      connecting={false}
+      onConnect={async () => {}}
+      {...props}
+    />
+  );
+}
+
 describe('BodyComponent player Retry (real hooks)', () => {
   beforeEach(() => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -57,7 +81,7 @@ describe('BodyComponent player Retry (real hooks)', () => {
       .mockReturnValueOnce(secondTry.promise)
       .mockReturnValueOnce(thirdTry.promise);
     const { wrapper } = createQueryWrapper();
-    render(<BodyComponent address={PLAYER} />, { wrapper });
+    render(<Body address={PLAYER} />, { wrapper });
 
     await userEvent.click(await screen.findByRole('button', { name: 'Retry' }));
 

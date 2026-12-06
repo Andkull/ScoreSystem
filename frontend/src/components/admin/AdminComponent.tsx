@@ -155,7 +155,8 @@ export function AdminComponent({ account, onGiven, maxGrant }: AdminProps) {
 
       <button
         type='submit'
-        className='primaryButton'
+        // The calm zone's utility: the orange stays with the game's action.
+        className='secondaryButton'
         disabled={!formValid}
         aria-disabled={busy || undefined}
         aria-describedby={giveTx.sendDescription}

@@ -68,8 +68,8 @@ describe('HeaderComponent', () => {
 
   it("shows the app's network before the wallet reports one, without the green dot", () => {
     renderHeader();
-    const pill = screen.getByText(`Network: ${chainConfig.chain.name}`);
-    expect(pill).toBeInTheDocument();
+    const pill = screen.getByRole('status');
+    expect(pill).toHaveTextContent(`Network: ${chainConfig.chain.name}`);
     // The app's chain is what it reads from; the wallet hasn't confirmed it.
     expect(pill).not.toHaveClass('ok');
   });
@@ -83,18 +83,16 @@ describe('HeaderComponent', () => {
         switchNetwork: vi.fn(async () => {}),
       },
     });
-    const pill = screen.getByText('Network: unknown');
+    const pill = screen.getByRole('status');
+    expect(pill).toHaveTextContent('Network: unknown');
     expect(pill).not.toHaveClass('ok');
     expect(pill).not.toHaveClass('wrong');
-    expect(screen.queryByRole('region', { name: 'Wrong network' })).not.toBeInTheDocument();
   });
 
   it('announces the network label as status', () => {
     renderHeader();
-    expect(screen.getByText(`Network: ${chainConfig.chain.name}`)).toHaveAttribute(
-      'role',
-      'status',
-    );
+    // "Network:" stays in the text when a phone shows the name only.
+    expect(screen.getByRole('status').textContent).toBe(`Network: ${chainConfig.chain.name}`);
   });
 
   it("shows the wallet's network in text, marking a wrong one", () => {
@@ -106,11 +104,14 @@ describe('HeaderComponent', () => {
       switchNetwork: vi.fn(async () => {}),
     };
     renderHeader({ network });
-    expect(screen.getByText(/^Network:/)).toHaveTextContent('Network: Ethereum mainnet (wrong network)');
-    expect(screen.getByRole('region', { name: 'Wrong network' })).toBeInTheDocument();
+    const pill = screen.getByRole('status');
+    expect(pill).toHaveTextContent('Network: Ethereum mainnet (wrong network)');
+    expect(pill).toHaveClass('wrong');
+    // The notice and its Switch button are the page's (NetworkBanner).
+    expect(screen.queryByRole('region', { name: 'Wrong network' })).not.toBeInTheDocument();
   });
 
-  it('shows no banner on the right network', () => {
+  it('marks the network as confirmed once the wallet is on it', () => {
     renderHeader({
       network: {
         chainId: chainConfig.chainId,
@@ -121,8 +122,7 @@ describe('HeaderComponent', () => {
       },
     });
     // Confirmed by the wallet: the green dot.
-    expect(screen.getByText(`Network: ${chainConfig.chain.name}`)).toHaveClass('ok');
-    expect(screen.queryByRole('region', { name: 'Wrong network' })).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveClass('ok');
   });
 
   it('shows the connected account', () => {
