@@ -283,6 +283,50 @@ describe('checkStyles', () => {
       expect(found).toEqual([]);
     });
 
+    describe('an @import the browser ignores', () => {
+      const lead = "@import './tokens.css';\n@import './fonts.css';\n";
+      const orphan = `${CARD}:1 not imported from ${ENTRY}, so it never loads`;
+      const entry = (rest) => messages({ sheets: { [ENTRY]: lead + rest } });
+
+      it('does not follow one written without quotes or url()', () => {
+        expect(entry('@import ../components/Card.css;\n')).toEqual([orphan]);
+      });
+
+      it('does not follow one inside a string', () => {
+        expect(entry(".card::after {\n  content: '@import ../components/Card.css';\n}\n")).toEqual([orphan]);
+      });
+
+      it('reports one that comes after a rule, and does not follow it', () => {
+        expect(entry(".card {\n  color: var(--color-ink);\n}\n@import '../components/Card.css';\n")).toEqual([
+          orphan,
+          `${ENTRY}:6 @import after a rule is ignored by browsers: move it to the top`,
+        ]);
+      });
+
+      it('reports one inside @media, and does not follow it', () => {
+        expect(entry("@media print {\n  @import '../components/Card.css';\n}\n")).toEqual([
+          orphan,
+          `${ENTRY}:4 @import after a rule is ignored by browsers: move it to the top`,
+        ]);
+      });
+
+      it('reports one that points outside the project', () => {
+        expect(entry("@import '../components/Card.css';\n@import url('https://fonts.example/a.css');\n")).toEqual([
+          `${ENTRY}:4 @import of https://fonts.example/a.css: stylesheets load from src/ only`,
+        ]);
+      });
+    });
+
+    it('does not accept an index.css import with import attributes', () => {
+      const found = messages({
+        sources: { [APP]: "import './styles/index.css' with { type: 'css' };\nexport const App = () => <div className='card' />;\n" },
+      });
+      expect(found).toEqual([
+        `${APP}:1 imports ./styles/index.css: only ${APP} may import a stylesheet, and only with: import './styles/index.css'`,
+        `${APP}:1 does not import ${ENTRY}, so no stylesheet loads`,
+      ]);
+    });
+
     it('reports a missing index.css import in App.tsx', () => {
       const found = messages({ sources: { [APP]: "export const App = () => <div className='card' />;\n" } });
       expect(found).toEqual([`${APP}:1 does not import ${ENTRY}, so no stylesheet loads`]);

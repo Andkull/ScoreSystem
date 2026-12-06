@@ -153,7 +153,9 @@ function cssImportsIn(sourceFile) {
   };
   const visit = (node) => {
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) {
-      const plain = ts.isImportDeclaration(node) && !node.importClause && ts.isSourceFile(node.parent);
+      // `with { type: 'css' }` makes a CSS module script, which styles nothing.
+      const plain =
+        ts.isImportDeclaration(node) && !node.importClause && !node.attributes && ts.isSourceFile(node.parent);
       if (ts.isStringLiteralLike(node.moduleSpecifier)) note(node.moduleSpecifier, 'imports', plain);
     } else if (ts.isCallExpression(node)) {
       const callee = node.expression;
@@ -289,8 +291,26 @@ export function checkStyles({ sheets: rawSheets, sources }) {
       report(file, 1, 'imported, but the file does not exist under src/');
       return;
     }
-    for (const match of sheet.css.matchAll(/@import\s+(?:url\(\s*)?(?:['"]([^'"]+)['"]|([^'")\s;]+))/gi)) {
-      follow(posix.join(posix.dirname(file), match[1] ?? match[2]));
+    // Only what a browser follows: `@import '…'` or `@import url(…)` ahead
+    // of the first rule. One further down is ignored, and so is one without
+    // quotes or url(); text in a string is not an import at all.
+    const firstRule = sheet.css.indexOf('{');
+    const head = firstRule === -1 ? sheet.css : sheet.css.slice(0, firstRule);
+    for (const match of head.matchAll(/@import\s+(?:url\(\s*(?:['"]([^'"]+)['"]|([^'")\s]+))|['"]([^'"]+)['"])/gi)) {
+      const target = match[1] ?? match[2] ?? match[3];
+      if (/^([a-z][a-z\d+.-]*:|\/\/)/i.test(target)) {
+        report(file, lineAt(sheet.css, match.index), `@import of ${target}: stylesheets load from src/ only`);
+      } else {
+        follow(posix.join(posix.dirname(file), target));
+      }
+    }
+    if (firstRule !== -1) {
+      const rest = blank(sheet.css, STRING);
+      for (const match of rest.matchAll(/@import(?![\w-])/gi)) {
+        if (match.index > firstRule) {
+          report(file, lineAt(rest, match.index), '@import after a rule is ignored by browsers: move it to the top');
+        }
+      }
     }
   };
   follow(ENTRY);
