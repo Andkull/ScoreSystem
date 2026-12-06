@@ -97,6 +97,10 @@ function revertMessage(
   // viem's message would show it as hex. The original error is logged by
   // useTransaction (writes) and by the shared query client (reads).
   if (revert.signature) return UNKNOWN_REVERT;
+  // Revert data that didn't decode (e.g. a known selector with cut-off args):
+  // viem keeps the decode failure as the cause, which would otherwise read as
+  // an outdated deployment in isOlderContract.
+  if (revert.raw && revert.raw !== "0x") return UNKNOWN_REVERT;
   return undefined;
 }
 

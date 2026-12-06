@@ -414,4 +414,28 @@ describe('getErrorMessage: contract older than the app', () => {
     expect(decodeError).toBeInstanceOf(BaseError);
     expect(getErrorMessage(asReadError(decodeError as BaseError))).toBe(STALE);
   });
+
+  it('does not relabel a contract error whose arguments are cut off', () => {
+    // A known selector with truncated args: viem keeps the decode failure as
+    // the revert's cause, which must not read as an outdated deployment.
+    const full = encodeErrorResult({
+      abi: scoreSystemAbi,
+      errorName: 'CooldownActive',
+      args: [1n],
+    });
+    const truncated = full.slice(0, 10 + 32) as Hex;
+    const error = new ContractFunctionExecutionError(
+      new ContractFunctionRevertedError({
+        abi: scoreSystemAbi,
+        data: truncated,
+        functionName: 'playGame',
+      }),
+      { abi: scoreSystemAbi, functionName: 'playGame', args: [1n] },
+    );
+    const message = getErrorMessage(error);
+    expect(message).not.toBe(STALE);
+    expect(message).toBe(
+      "The contract returned an error this app doesn't recognize. Try refreshing the page.",
+    );
+  });
 });
