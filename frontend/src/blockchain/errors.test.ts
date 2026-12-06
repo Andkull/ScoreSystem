@@ -2,13 +2,22 @@ import {
   BaseError,
   ContractFunctionExecutionError,
   ContractFunctionRevertedError,
+  createPublicClient,
   encodeErrorResult,
   type Hex,
+  http,
+  ResourceUnavailableRpcError,
+  TimeoutError,
   UserRejectedRequestError,
 } from 'viem';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { scoreSystemAbi } from './abi';
-import { getErrorMessage } from './errors';
+import {
+  getConnectNotice,
+  getErrorMessage,
+  isChainUnreachable,
+  UserFacingError,
+} from './errors';
 
 // A revert as viem reports it from simulateContract: the decoded revert,
 // wrapped in the execution error for the function that was called.
@@ -207,9 +216,21 @@ describe('getErrorMessage', () => {
     expect(getErrorMessage(new Error('  '))).toBe('Something went wrong.');
   });
 
-  it('uses the message of a plain Error', () => {
-    expect(getErrorMessage(new Error('Connect your wallet first'))).toBe(
+  it("uses the message of the app's own UserFacingError", () => {
+    expect(getErrorMessage(new UserFacingError('Connect your wallet first'))).toBe(
       'Connect your wallet first',
+    );
+  });
+
+  // Raw text from a bug or a third-party library (e.g. "Cannot read
+  // properties of undefined") isn't written for users, so it never reaches
+  // the screen; the original is still logged by the caller.
+  it('never shows the raw text of any other Error', () => {
+    expect(getErrorMessage(new Error('internal detail at foo.ts:12'))).toBe(
+      'Something went wrong.',
+    );
+    expect(getErrorMessage(new TypeError('x is undefined'))).toBe(
+      'Something went wrong.',
     );
   });
 
@@ -242,5 +263,111 @@ describe('getErrorMessage', () => {
   it('has a generic message for anything else', () => {
     expect(getErrorMessage('boom')).toBe('Something went wrong.');
     expect(getErrorMessage(undefined)).toBe('Something went wrong.');
+  });
+});
+
+// The error viem really throws for a read whose fetch fails: viem's own
+// transport wraps it, so these tests pin viem's wrapping rather than a
+// hand-built guess at it. fetch is stubbed, so nothing touches the network.
+async function readErrorWhenFetch(
+  fetchImpl: () => Promise<Response>,
+): Promise<unknown> {
+  vi.stubGlobal('fetch', vi.fn(fetchImpl));
+  const client = createPublicClient({
+    transport: http('http://127.0.0.1:8545', { retryCount: 0 }),
+  });
+  try {
+    await client.readContract({
+      address: MEMBER,
+      abi: scoreSystemAbi,
+      functionName: 'owner',
+    });
+  } catch (error) {
+    return error;
+  }
+  throw new Error('expected the read to fail');
+}
+
+// What fetch does when nothing listens on the port.
+const unreachableReadError = () =>
+  readErrorWhenFetch(() => Promise.reject(new TypeError('fetch failed')));
+
+describe('isChainUnreachable', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('recognizes a read against a node that is not running', async () => {
+    expect(isChainUnreachable(await unreachableReadError())).toBe(true);
+  });
+
+  // viem throws HttpRequestError for these too, but a server did answer:
+  // a proxy, rate limiter or auth problem, not a node that's down.
+  it.each([401, 429, 500, 502])('is false when the RPC answered with HTTP %i', async (status) => {
+    const error = await readErrorWhenFetch(async () =>
+      new Response('error', { status }),
+    );
+    expect(error).toBeInstanceOf(BaseError);
+    expect(isChainUnreachable(error)).toBe(false);
+  });
+
+  it('recognizes a request that timed out', () => {
+    const error = new TimeoutError({ body: {}, url: 'http://127.0.0.1:8545' });
+    expect(isChainUnreachable(error)).toBe(true);
+  });
+
+  it('is false for a revert, a wallet rejection or anything else', () => {
+    expect(isChainUnreachable(revertWithCustom('ZeroAmount'))).toBe(false);
+    expect(
+      isChainUnreachable(new UserRejectedRequestError(new Error('User denied'))),
+    ).toBe(false);
+    expect(isChainUnreachable(new Error('boom'))).toBe(false);
+    expect(isChainUnreachable(undefined)).toBe(false);
+  });
+});
+
+describe('getErrorMessage: unreachable node', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('says the chain is unreachable instead of "HTTP request failed"', async () => {
+    expect(getErrorMessage(await unreachableReadError())).toBe(
+      "Can't reach the chain. Check that the node is running.",
+    );
+  });
+});
+
+describe('getConnectNotice', () => {
+  it('reads a rejected connect prompt as calm information, not an error', () => {
+    const error = new UserRejectedRequestError(new Error('User denied'));
+    expect(getConnectNotice(error)).toEqual({
+      tone: 'info',
+      text: "Connection cancelled in your wallet. Connect again when you're ready.",
+    });
+  });
+
+  it('points to a connect request already waiting in the wallet', () => {
+    const error = new ResourceUnavailableRpcError(new Error('Already processing'));
+    expect(getConnectNotice(error)).toEqual({
+      tone: 'info',
+      text: 'Your wallet already has a connection request open. Check your wallet.',
+    });
+  });
+
+  it('reports any other failure as an error, in plain words', () => {
+    expect(
+      getConnectNotice(new UserFacingError('No wallet account connected')),
+    ).toEqual({
+      tone: 'error',
+      text: "Couldn't connect your wallet: No wallet account connected",
+    });
+  });
+
+  it("doesn't show a raw error's text", () => {
+    expect(getConnectNotice(new Error('provider internals'))).toEqual({
+      tone: 'error',
+      text: "Couldn't connect your wallet: Something went wrong.",
+    });
   });
 });

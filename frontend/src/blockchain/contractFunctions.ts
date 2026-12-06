@@ -7,6 +7,7 @@ import {
 import { publicClient, getWalletClient } from "./viem";
 import { scoreSystemAddress } from "./contract";
 import { scoreSystemAbi } from "./abi";
+import { UserFacingError } from "./errors";
 
 const scoreSystem = { address: scoreSystemAddress, abi: scoreSystemAbi } as const;
 
@@ -55,21 +56,21 @@ export async function getPlayerData(user: Address): Promise<PlayerData> {
 
 export async function connectWallet(): Promise<Address> {
   const [account] = await getWalletClient().requestAddresses();
-  if (!account) throw new Error("No wallet account connected");
+  if (!account) throw new UserFacingError("No wallet account connected");
   return account;
 }
 
 async function getSigner() {
   const wallet = getWalletClient();
   const [account] = await wallet.getAddresses();
-  if (!account) throw new Error("Connect your wallet first");
+  if (!account) throw new UserFacingError("Connect your wallet first");
   return { wallet, account };
 }
 
 async function waitForConfirmation(hash: Hash): Promise<TransactionReceipt> {
   const receipt = await publicClient.waitForTransactionReceipt({ hash });
   if (receipt.status === "reverted") {
-    throw new Error("Transaction reverted");
+    throw new UserFacingError("Transaction reverted");
   }
   return receipt;
 }
@@ -139,7 +140,7 @@ export async function playGame(guess: bigint): Promise<GameResult> {
     eventName: "GamePlayed",
     logs: receipt.logs,
   });
-  if (!event) throw new Error("Game result missing from transaction");
+  if (!event) throw new UserFacingError("Game result missing from transaction");
 
   const { won, guessedNumber, correctNumber } = event.args;
   return { won, guessedNumber, correctNumber };

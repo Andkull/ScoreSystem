@@ -89,6 +89,8 @@ export function TransferComponent({
         autoComplete='off'
         spellCheck={false}
         disabled={!registered}
+        aria-invalid={recipientError ? true : undefined}
+        aria-describedby={recipientError ? 'transferRecipient-error' : undefined}
         value={recipientInput}
         onChange={(e) => {
           setRecipientInput(e.target.value);
@@ -96,7 +98,9 @@ export function TransferComponent({
         }}
       />
       {recipientError && (
-        <p className='txError fieldMessage'>{recipientError}</p>
+        <p id='transferRecipient-error' className='txError fieldMessage'>
+          {recipientError}
+        </p>
       )}
       {recipient && <p className='fieldOk fieldMessage'>Registered member</p>}
 

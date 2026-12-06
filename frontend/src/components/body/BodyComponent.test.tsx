@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GameConfig } from '../../blockchain/contractFunctions';
 import { useGameConfig } from '../../hooks/useGameConfig';
@@ -7,6 +8,15 @@ import { BodyComponent } from './BodyComponent';
 
 vi.mock('../../blockchain/contractFunctions', () => ({
   registerPlayer: vi.fn(),
+}));
+// Set per test; a getter so the module reads the current value.
+const chain = vi.hoisted(() => ({
+  config: { chainId: 31337, rpcUrl: 'http://127.0.0.1:8545', chain: { name: 'Anvil' } },
+}));
+vi.mock('../../blockchain/chainConfig', () => ({
+  get chainConfig() {
+    return chain.config;
+  },
 }));
 vi.mock('../../hooks/useGameConfig', () => ({ useGameConfig: vi.fn() }));
 vi.mock('../../hooks/usePlayerData', () => ({ usePlayerData: vi.fn() }));
@@ -37,9 +47,21 @@ const CONFIG: GameConfig = {
   maxAdminGrant: 50n,
 };
 
+type ConfigState = ReturnType<typeof useGameConfig>;
+
+function configState(overrides: Partial<ConfigState> = {}): ConfigState {
+  return {
+    config: CONFIG,
+    error: undefined,
+    retrying: false,
+    retry: vi.fn(async () => {}),
+    ...overrides,
+  };
+}
+
 describe('BodyComponent admin gate', () => {
   beforeEach(() => {
-    vi.mocked(useGameConfig).mockReturnValue(CONFIG);
+    vi.mocked(useGameConfig).mockReturnValue(configState());
     vi.mocked(usePlayerData).mockReturnValue({
       player: { score: 0n, registered: true, wonTshirt: false, lastPlayed: 0n },
       error: undefined,
@@ -68,18 +90,204 @@ describe('BodyComponent admin gate', () => {
   });
 
   it('hides the admin panel until the config has loaded', () => {
-    vi.mocked(useGameConfig).mockReturnValue(undefined);
+    vi.mocked(useGameConfig).mockReturnValue(configState({ config: undefined }));
     render(<BodyComponent address={OWNER} />);
     expect(screen.queryByTestId('admin-panel')).not.toBeInTheDocument();
   });
 
   it('still renders the game for everyone when the config read fails', () => {
-    // A failed read leaves the config undefined, same as while loading.
-    vi.mocked(useGameConfig).mockReturnValue(undefined);
+    // The chain alert explains the failure; the cards stay on screen around it.
+    vi.mocked(useGameConfig).mockReturnValue(
+      configState({
+        config: undefined,
+        error: { unreachable: false, message: 'Something went wrong.', attempt: 1 },
+      }),
+    );
     render(<BodyComponent address={OWNER} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong.');
+    expect(screen.queryByTestId('admin-panel')).not.toBeInTheDocument();
     expect(screen.getByTestId('game-card')).toBeInTheDocument();
     expect(screen.getByTestId('transfer-card')).toBeInTheDocument();
     expect(screen.getByTestId('reward-card')).toBeInTheDocument();
     expect(screen.getByText('Your Profile')).toBeInTheDocument();
+  });
+});
+
+describe('BodyComponent chain status', () => {
+  const UNREACHABLE = {
+    unreachable: true,
+    message: "Can't reach the chain.",
+    attempt: 1,
+  };
+
+  beforeEach(() => {
+    chain.config = {
+      chainId: 31337,
+      rpcUrl: 'http://127.0.0.1:8545',
+      chain: { name: 'Anvil' },
+    };
+    vi.mocked(usePlayerData).mockReturnValue({
+      player: undefined,
+      error: undefined,
+      refresh: vi.fn(async () => {}),
+    });
+  });
+
+  it('shows nothing extra while the config loads fine', () => {
+    vi.mocked(useGameConfig).mockReturnValue(configState());
+    render(<BodyComponent />);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Retry/ })).not.toBeInTheDocument();
+  });
+
+  it("says the local chain can't be reached, with a retry", async () => {
+    const retry = vi.fn(async () => {});
+    vi.mocked(useGameConfig).mockReturnValue(
+      configState({ config: undefined, error: UNREACHABLE, retry }),
+    );
+    render(<BodyComponent address={OWNER} />);
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent("Can't reach the local chain");
+    expect(alert).toHaveTextContent('127.0.0.1:8545');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(retry).toHaveBeenCalledOnce();
+  });
+
+  it('names a testnet that cannot be reached', () => {
+    chain.config = {
+      chainId: 11155111,
+      rpcUrl: 'https://rpc.example.org',
+      chain: { name: 'Sepolia' },
+    };
+    vi.mocked(useGameConfig).mockReturnValue(
+      configState({ config: undefined, error: UNREACHABLE }),
+    );
+    render(<BodyComponent />);
+    expect(screen.getByRole('alert')).toHaveTextContent("Can't reach Sepolia");
+  });
+
+  it('falls back to generic text if the RPC URL cannot be parsed', () => {
+    chain.config = { ...chain.config, rpcUrl: 'not a url' };
+    vi.mocked(useGameConfig).mockReturnValue(
+      configState({ config: undefined, error: UNREACHABLE }),
+    );
+    render(<BodyComponent />);
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent("Can't reach the local chain");
+    expect(alert).toHaveTextContent('Start Anvil');
+  });
+
+  it('explains any other config failure, with a retry', () => {
+    vi.mocked(useGameConfig).mockReturnValue(
+      configState({
+        config: undefined,
+        error: { unreachable: false, message: 'owner() reverted', attempt: 1 },
+      }),
+    );
+    render(<BodyComponent />);
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent("Couldn't load the game settings");
+    expect(alert).toHaveTextContent('owner() reverted');
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled();
+  });
+
+  it('announces a retry that fails again with a fresh alert', () => {
+    vi.mocked(useGameConfig).mockReturnValue(
+      configState({ config: undefined, error: UNREACHABLE }),
+    );
+    const { rerender } = render(<BodyComponent />);
+    const first = screen.getByRole('alert');
+
+    vi.mocked(useGameConfig).mockReturnValue(
+      configState({ config: undefined, error: { ...UNREACHABLE, attempt: 2 } }),
+    );
+    rerender(<BodyComponent />);
+
+    const second = screen.getByRole('alert');
+    // A new node is what makes screen readers announce it again.
+    expect(second).not.toBe(first);
+    expect(second).toHaveTextContent("Can't reach the local chain");
+  });
+
+  it('keeps the retry focusable but inert while it runs', async () => {
+    const retry = vi.fn(async () => {});
+    vi.mocked(useGameConfig).mockReturnValue(
+      configState({ config: undefined, error: UNREACHABLE, retrying: true, retry }),
+    );
+    render(<BodyComponent />);
+
+    const button = screen.getByRole('button', { name: /Retrying/ });
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).toBeEnabled();
+    await userEvent.click(button);
+    expect(retry).not.toHaveBeenCalled();
+    expect(button).toHaveFocus();
+  });
+
+  it('moves focus to the page once a retry succeeds', async () => {
+    vi.mocked(useGameConfig).mockReturnValue(
+      configState({ config: undefined, error: UNREACHABLE }),
+    );
+    const { rerender } = render(<BodyComponent />);
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    vi.mocked(useGameConfig).mockReturnValue(configState());
+    rerender(<BodyComponent />);
+
+    expect(screen.getByRole('main')).toHaveFocus();
+  });
+
+  it("doesn't steal focus on a later recovery after a retry failed again", async () => {
+    const failing = configState({ config: undefined, error: UNREACHABLE });
+    vi.mocked(useGameConfig).mockReturnValue(failing);
+    const { rerender } = render(<BodyComponent />);
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    // The retry runs, then settles with the error still there.
+    vi.mocked(useGameConfig).mockReturnValue({ ...failing, retrying: true });
+    rerender(<BodyComponent />);
+    vi.mocked(useGameConfig).mockReturnValue({
+      ...failing,
+      error: { ...UNREACHABLE, attempt: 2 },
+    });
+    rerender(<BodyComponent />);
+
+    // The user moves on; later the read recovers by other means.
+    (document.activeElement as HTMLElement).blur();
+    vi.mocked(useGameConfig).mockReturnValue(configState());
+    rerender(<BodyComponent />);
+
+    expect(screen.getByRole('main')).not.toHaveFocus();
+  });
+
+  it('offers a retry for a failed player read on its own', async () => {
+    const refresh = vi.fn(async () => {});
+    vi.mocked(useGameConfig).mockReturnValue(configState());
+    vi.mocked(usePlayerData).mockReturnValue({
+      player: undefined,
+      error: 'Something went wrong.',
+      refresh,
+    });
+    render(<BodyComponent address={PLAYER} />);
+
+    expect(screen.getByText(/Could not load player data/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it('shows one retry, the page-level one, when the config failed too', () => {
+    vi.mocked(useGameConfig).mockReturnValue(
+      configState({ config: undefined, error: UNREACHABLE }),
+    );
+    vi.mocked(usePlayerData).mockReturnValue({
+      player: undefined,
+      error: "Can't reach the chain.",
+      refresh: vi.fn(async () => {}),
+    });
+    render(<BodyComponent address={PLAYER} />);
+    expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(1);
   });
 });

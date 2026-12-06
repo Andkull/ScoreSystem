@@ -7,13 +7,17 @@ export function useMemberLookup(input: string, self?: Address) {
   const text = input.trim();
   const address = isAddress(text) ? text : undefined;
   const isSelf = Boolean(address && self && isAddressEqual(address, self));
-  const { player: data } = usePlayerData(isSelf ? undefined : address);
+  const { player: data, error: lookupError } = usePlayerData(
+    isSelf ? undefined : address,
+  );
 
   let error: string | undefined;
   if (text && !address) {
     error = "Enter a valid address (0x followed by 40 hex characters).";
   } else if (isSelf) {
     error = "That's your own address.";
+  } else if (lookupError) {
+    error = `Couldn't check this address: ${lookupError}`;
   } else if (data && !data.registered) {
     error = "This address isn't a registered member.";
   }

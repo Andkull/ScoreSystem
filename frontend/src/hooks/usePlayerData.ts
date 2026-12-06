@@ -7,6 +7,7 @@ import {
 import type { Address } from "viem";
 import { getPlayerData } from "../blockchain/contractFunctions";
 import { getErrorMessage } from "../blockchain/errors";
+import { useHeldError } from "./useHeldError";
 
 // Every player read lives under this key, so one refresh after a write
 // updates all of them (the sender and any recipient shown on screen).
@@ -19,11 +20,15 @@ export function usePlayerData(address?: Address) {
     queryFn: address ? () => getPlayerData(address) : skipToken,
   });
 
+  // Keeps the error (and the Retry next to it) on screen while a refetch of
+  // the same address runs; see useHeldError.
+  const shownError = useHeldError(query, address);
+
   return {
     // An error replaces the data, so the UI never acts on a stale player
     // (TanStack keeps the old data when a refetch fails).
     player: query.isError ? undefined : query.data,
-    error: query.error ? getErrorMessage(query.error) : undefined,
+    error: shownError ? getErrorMessage(shownError) : undefined,
     // Resolves once fresh data has reached the components, so callers such as
     // useTransaction keep buttons pending until the screen is up to date.
     refresh: async () => {

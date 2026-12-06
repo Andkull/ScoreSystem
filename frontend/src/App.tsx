@@ -7,10 +7,15 @@ import { useWallet } from './hooks/useWallet'
 import { shortenAddress } from './utils/format'
 
 function App() {
-  const { address, connect } = useWallet()
+  const { address, connecting, notice, connect } = useWallet()
 
   return <>
-  <HeaderComponent address={address} onConnect={connect}></HeaderComponent>
+  <HeaderComponent
+    address={address}
+    connecting={connecting}
+    notice={notice}
+    onConnect={connect}
+  ></HeaderComponent>
   {/* Keyed by account so results and errors reset when the wallet switches */}
   <BodyComponent key={address} address={address}></BodyComponent>
   <footer className='footer'>

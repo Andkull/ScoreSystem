@@ -1,4 +1,5 @@
 import { renderHook, waitFor } from '@testing-library/react';
+import { BaseError } from 'viem';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlayerData } from '../blockchain/contractFunctions';
 import { getPlayerData } from '../blockchain/contractFunctions';
@@ -78,5 +79,20 @@ describe('useMemberLookup', () => {
       ),
     );
     expect(result.current.member).toBeUndefined();
+  });
+
+  // Otherwise the field shows nothing and the submit button just stays disabled.
+  it('says when the membership check itself fails', async () => {
+    vi.mocked(getPlayerData).mockRejectedValue(new BaseError('RPC is down'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { result } = renderHook(() => useMemberLookup(MEMBER, SELF), wrapper());
+
+    await waitFor(() =>
+      expect(result.current.error).toBe(
+        "Couldn't check this address: RPC is down",
+      ),
+    );
+    expect(result.current.member).toBeUndefined();
+    vi.mocked(console.error).mockRestore();
   });
 });

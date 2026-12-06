@@ -1,6 +1,7 @@
 import { createPublicClient, createWalletClient, custom, http } from "viem";
 import { anvil } from "viem/chains";
 import { chainConfig } from "./chainConfig";
+import { UserFacingError } from "./errors";
 
 // Set with VITE_CHAIN_ID and VITE_RPC_URL; see src/blockchain/config.ts.
 export const chain = chainConfig.chain;
@@ -21,7 +22,7 @@ export function hasWallet() {
 
 export function getWalletClient() {
   if (!window.ethereum) {
-    throw new Error(
+    throw new UserFacingError(
       "No wallet extension detected. Please install MetaMask to connect.",
     );
   }
