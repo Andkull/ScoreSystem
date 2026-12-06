@@ -4,6 +4,13 @@ import { BaseError, type Address } from "viem";
 import { watchPlayerChanges } from "../blockchain/contractFunctions";
 import { refetchPlayers } from "./usePlayerData";
 
+// Name and viem's short message only: the full error repeats on every poll
+// and its details hold request bodies and URLs. Other errors: name only.
+function summarize(error: unknown): string[] {
+  if (error instanceof BaseError) return [error.name, error.shortMessage];
+  return [error instanceof Error ? error.name : typeof error];
+}
+
 // Live updates (#21): while an account is connected, watch the contract's
 // events and re-read every player on screen that an event names, so points
 // sent by someone else show up without a reload. A new watcher per account;
@@ -26,16 +33,13 @@ export function useLiveUpdates(account?: Address) {
         if (!live) return;
         failing = false;
         refetchPlayers(queryClient, players).catch((error: unknown) =>
-          console.error("Live update refetch failed", error),
+          console.error("Live update refetch failed", ...summarize(error)),
         );
       },
       (error) => {
         if (!live || failing) return;
         failing = true;
-        // Only the summary: a viem HTTP error's details include the RPC URL,
-        // which could carry a provider key.
-        const summary = error instanceof BaseError ? error.shortMessage : error.message;
-        console.error("Live updates failed", error.name, summary);
+        console.error("Live updates failed", ...summarize(error));
       },
     );
     return () => {

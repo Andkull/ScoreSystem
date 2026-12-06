@@ -143,6 +143,8 @@ describe('useLiveUpdates', () => {
     expect(result.current.alice.player?.score).not.toBe(10n);
 
     await waitFor(() => expect(result.current.alice.player?.score).toBe(20n));
+    // Settled: no third read on the way.
+    await new Promise((resolve) => setTimeout(resolve, 20));
     expect(aliceReads).toBe(2);
   });
 
@@ -161,6 +163,39 @@ describe('useLiveUpdates', () => {
     await Promise.resolve();
     expect(getPlayerData).not.toHaveBeenCalled();
     expect(log).not.toHaveBeenCalled();
+  });
+
+  it('works under StrictMode: the discarded watcher is stopped and inert', async () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    vi.mocked(watchPlayerChanges).mockReturnValueOnce(first).mockReturnValueOnce(second);
+    vi.mocked(getPlayerData).mockResolvedValue(playerData({ score: 10n }));
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { wrapper } = createQueryWrapper();
+    const { result } = renderHook(
+      () => {
+        useLiveUpdates(ALICE);
+        return usePlayerData(ALICE);
+      },
+      { wrapper, reactStrictMode: true },
+    );
+    await waitFor(() => expect(result.current.player?.score).toBe(10n));
+    expect(watchPlayerChanges).toHaveBeenCalledTimes(2);
+    expect(first).toHaveBeenCalledOnce();
+    expect(second).not.toHaveBeenCalled();
+
+    const [stale, live] = vi.mocked(watchPlayerChanges).mock.calls;
+    vi.mocked(getPlayerData).mockClear();
+    stale[1](new Error('old watcher'));
+    stale[0]([ALICE]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(getPlayerData).not.toHaveBeenCalled();
+    expect(log).not.toHaveBeenCalled();
+
+    live[1](new Error('down'));
+    expect(log).toHaveBeenCalledExactlyOnceWith('Live updates failed', 'Error');
+    live[0]([ALICE]);
+    await waitFor(() => expect(getPlayerData).toHaveBeenCalledWith(ALICE));
   });
 
   it('logs a watch outage once, without the error details', () => {
@@ -191,6 +226,6 @@ describe('useLiveUpdates', () => {
     onPlayers([CAROL]);
     onError(new Error('down again'));
     expect(log).toHaveBeenCalledTimes(2);
-    expect(log).toHaveBeenLastCalledWith('Live updates failed', 'Error', 'down again');
+    expect(log).toHaveBeenLastCalledWith('Live updates failed', 'Error');
   });
 });

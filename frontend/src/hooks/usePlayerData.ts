@@ -68,6 +68,9 @@ export function usePlayerData(address?: Address) {
     queryKey: [...PLAYERS_KEY, address],
     queryFn: address ? () => getPlayerData(address) : skipToken,
     refetchInterval: PLAYER_BACKSTOP_MS,
+    // Also in a hidden tab, so the page is never more than one interval
+    // behind when it's shown again (refetch on focus is off app-wide).
+    refetchIntervalInBackground: true,
   });
 
   const commitPending =
