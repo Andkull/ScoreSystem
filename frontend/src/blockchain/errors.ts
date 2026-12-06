@@ -215,3 +215,28 @@ export function getConnectNotice(error: unknown): WalletNotice {
     text: `Couldn't connect your wallet: ${getErrorMessage(error)}`,
   };
 }
+
+// A message next to the Switch network button, like getConnectNotice.
+// `appNetwork` names the chain the app runs on.
+export function getSwitchNotice(error: unknown, appNetwork: string): WalletNotice {
+  if (isUserRejection(error)) {
+    return {
+      tone: "info",
+      text: `Network switch cancelled in your wallet. Switch to ${appNetwork} to send transactions.`,
+    };
+  }
+  // EIP-1193 -32002: a prompt is already open in the wallet.
+  if (
+    error instanceof BaseError &&
+    error.walk((e) => e instanceof ResourceUnavailableRpcError)
+  ) {
+    return {
+      tone: "info",
+      text: "Your wallet already has a request open. Check your wallet.",
+    };
+  }
+  return {
+    tone: "error",
+    text: `Couldn't switch networks: ${getErrorMessage(error)}`,
+  };
+}

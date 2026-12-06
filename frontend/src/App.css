@@ -188,6 +188,109 @@ code {
     font-variant-numeric: tabular-nums;
 }
 
+.headerActions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+/* The wallet's network, always in words; the dot only repeats it */
+.networkPill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 32px;
+    padding: 0 12px;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    background: var(--surface-raised);
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.networkDot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--success);
+}
+
+.networkPill.wrong {
+    border-color: rgba(242, 183, 96, 0.4);
+    background: var(--warning-soft);
+    color: var(--warning);
+}
+
+.networkPill.wrong .networkDot {
+    background: var(--warning);
+}
+
+/* Wrong network: inside the sticky header so it stays in view */
+.networkBanner {
+    border-top: 1px solid rgba(242, 183, 96, 0.25);
+    background: rgba(242, 183, 96, 0.07);
+}
+
+.networkBannerInner {
+    max-width: 1160px;
+    margin: 0 auto;
+    padding: 12px 24px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 24px;
+}
+
+.networkBanner h2 {
+    color: var(--warning);
+    font-size: 14px;
+    font-weight: 700;
+}
+
+.networkBanner p {
+    margin-top: 2px;
+    color: var(--text);
+    font-size: 13px;
+    max-width: 72ch;
+}
+
+.networkBanner .networkSwitch {
+    margin-top: 0;
+    height: 38px;
+}
+
+.networkBannerNotice {
+    max-width: 1160px;
+    margin: 0 auto;
+    padding: 0 24px 12px;
+}
+
+.networkBannerNotice .txHint,
+.networkBannerNotice .txError {
+    margin-top: 0;
+}
+
+/* Narrow screens: the network stays visible, on its own row if need be */
+@media (max-width: 560px) {
+    .headerInner {
+        height: auto;
+        min-height: 68px;
+        padding-block: 10px;
+        flex-wrap: wrap;
+        gap: 10px;
+    }
+
+    .headerActions {
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        margin-left: auto;
+    }
+}
+
 .avatar {
     display: inline-block;
     flex-shrink: 0;

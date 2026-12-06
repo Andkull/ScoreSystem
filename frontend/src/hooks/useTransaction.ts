@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useSyncExternalStore } from "react";
+import { use, useId, useLayoutEffect, useSyncExternalStore } from "react";
 import type { Address, Hash, TransactionReceipt } from "viem";
 import { findTransactionReceipt } from "../blockchain/contractFunctions";
 import { getErrorMessage, isUserRejection } from "../blockchain/errors";
@@ -23,6 +23,7 @@ import {
   TransactionReplacedError,
   TransactionRevertedError,
 } from "../blockchain/txErrors";
+import { WriteGateContext } from "./writeGate";
 
 // The lifecycle every contract write goes through, shown the same way on every
 // card by TxStatus:
@@ -139,6 +140,9 @@ export function useTransaction<T = unknown>(key?: string) {
   const storeKey = key ?? `${LOCAL_KEY_PREFIX}${localId}`;
   const pausedHintId = `${localId}-paused`;
 
+  // Closed e.g. on the wrong network (see writeGate.ts).
+  const gate = use(WriteGateContext);
+
   const write = useSyncExternalStore(subscribePendingWrites, () =>
     getPendingWrite(storeKey),
   );
@@ -180,6 +184,8 @@ export function useTransaction<T = unknown>(key?: string) {
     also: readonly Address[] = [],
   ): Promise<T | undefined> {
     const runKey = storeKey;
+    // The buttons are disabled too; this covers a click racing a re-render.
+    if (gate.blocked) return undefined;
     // Reads the store, not the last render: a double click in the same tick,
     // or a remounted card, must see the write already in flight.
     if (!startWrite(runKey, "sending", { phase: "wallet" })) return undefined;
@@ -290,9 +296,13 @@ export function useTransaction<T = unknown>(key?: string) {
     dismissOutcome(storeKey);
   }
 
-  const canRun = lock === "idle" && !unconfirmed;
-  // For the send button's aria-describedby: why it is disabled.
-  const sendDescription = unconfirmed ? pausedHintId : undefined;
+  const canRun = lock === "idle" && !unconfirmed && !gate.blocked;
+  // For the send button's aria-describedby: why it is disabled. The paused
+  // hint goes last: App.css styles a paused button by that id suffix.
+  const sendDescription =
+    [gate.blocked ? gate.reasonId : undefined, unconfirmed ? pausedHintId : undefined]
+      .filter(Boolean)
+      .join(" ") || undefined;
 
   return {
     run,

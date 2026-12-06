@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { chainConfig } from '../../blockchain/chainConfig';
 import { HeaderComponent } from './HeaderComponent';
 
 const ACCOUNT = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
@@ -62,6 +63,36 @@ describe('HeaderComponent', () => {
     const { onConnect } = renderHeader();
     await userEvent.click(screen.getByRole('button', { name: 'No Wallet Found' }));
     expect(onConnect).toHaveBeenCalledOnce();
+  });
+
+  it("shows the app's network before the wallet reports one", () => {
+    renderHeader();
+    expect(screen.getByText(`Network: ${chainConfig.chain.name}`)).toBeInTheDocument();
+  });
+
+  it("shows the wallet's network in text, marking a wrong one", () => {
+    const network = {
+      chainId: 1,
+      wrongChain: true,
+      switching: false,
+      switchNetwork: vi.fn(async () => {}),
+    };
+    renderHeader({ network });
+    expect(screen.getByText('Network: chain 1 (wrong network)')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Wrong network' })).toBeInTheDocument();
+  });
+
+  it('shows no banner on the right network', () => {
+    renderHeader({
+      network: {
+        chainId: chainConfig.chainId,
+        wrongChain: false,
+        switching: false,
+        switchNetwork: vi.fn(async () => {}),
+      },
+    });
+    expect(screen.getByText(`Network: ${chainConfig.chain.name}`)).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Wrong network' })).not.toBeInTheDocument();
   });
 
   it('shows the connected account', () => {

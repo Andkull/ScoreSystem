@@ -1,9 +1,13 @@
 import type { Address } from 'viem';
+import { chainConfig } from '../../blockchain/chainConfig';
 import type { WalletNotice } from '../../blockchain/errors';
+import { networkName } from '../../blockchain/network';
 import { hasWallet } from '../../blockchain/viem';
+import type { NetworkState } from '../../hooks/useNetwork';
 import { shortenAddress } from '../../utils/format';
 import { Avatar } from '../ui/Avatar';
 import { WalletIcon } from '../ui/Icons';
+import { NetworkBanner } from './NetworkBanner';
 
 type HeaderProps = {
   address?: Address;
@@ -11,13 +15,26 @@ type HeaderProps = {
   notice?: WalletNotice;
   // Handles its own failures (useWallet), reporting them through `notice`.
   onConnect: () => Promise<void>;
+  // The wallet's network (useNetwork). Without it, the app's network is shown.
+  network?: NetworkState;
 };
+
+// Always in text, not color alone. Before the wallet answers (or without
+// one) the app reads from its own chain, so that is the network in use.
+function networkLabel(network: NetworkState | undefined) {
+  const chainId = network?.chainId;
+  if (chainId === undefined) return `Network: ${chainConfig.chain.name}`;
+  return network?.wrongChain
+    ? `Network: ${networkName(chainId)} (wrong network)`
+    : `Network: ${networkName(chainId)}`;
+}
 
 export function HeaderComponent({
   address,
   connecting,
   notice,
   onConnect,
+  network,
 }: HeaderProps) {
   const handleConnect = () => void onConnect();
 
@@ -32,34 +49,44 @@ export function HeaderComponent({
           </div>
         </div>
 
-        {address ? (
-          <button
-            className='walletButton connected'
-            onClick={handleConnect}
-            disabled={connecting}
-            title={address}
+        <div className='headerActions'>
+          <span
+            className={`networkPill${network?.wrongChain ? ' wrong' : ''}`}
+            title={`This app runs on ${chainConfig.chain.name} (chain ${chainConfig.chainId})`}
           >
-            <Avatar address={address} size={22} />
-            <span className='walletAddress'>{shortenAddress(address)}</span>
-          </button>
-        ) : (
-          <button
-            className={`walletButton ${hasWallet() ? '' : 'noWallet'}`}
-            onClick={handleConnect}
-            disabled={connecting}
-          >
-            {connecting ? (
-              <span className='spinner' aria-hidden='true' />
-            ) : (
-              <WalletIcon size={16} />
-            )}
-            {connecting
-              ? 'Connecting...'
-              : hasWallet()
-                ? 'Connect Wallet'
-                : 'No Wallet Found'}
-          </button>
-        )}
+            <span className='networkDot' aria-hidden='true' />
+            {networkLabel(network)}
+          </span>
+
+          {address ? (
+            <button
+              className='walletButton connected'
+              onClick={handleConnect}
+              disabled={connecting}
+              title={address}
+            >
+              <Avatar address={address} size={22} />
+              <span className='walletAddress'>{shortenAddress(address)}</span>
+            </button>
+          ) : (
+            <button
+              className={`walletButton ${hasWallet() ? '' : 'noWallet'}`}
+              onClick={handleConnect}
+              disabled={connecting}
+            >
+              {connecting ? (
+                <span className='spinner' aria-hidden='true' />
+              ) : (
+                <WalletIcon size={16} />
+              )}
+              {connecting
+                ? 'Connecting...'
+                : hasWallet()
+                  ? 'Connect Wallet'
+                  : 'No Wallet Found'}
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Shown once per attempt (useWallet clears it on retry), so the
@@ -76,6 +103,15 @@ export function HeaderComponent({
             </p>
           )}
         </div>
+      )}
+
+      {network?.wrongChain && network.chainId !== undefined && (
+        <NetworkBanner
+          chainId={network.chainId}
+          switching={network.switching}
+          notice={network.notice}
+          onSwitch={network.switchNetwork}
+        />
       )}
     </header>
   );
