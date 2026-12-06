@@ -35,6 +35,14 @@ const customErrorMessages: {
   AlreadyRegistered: () => "You're already registered.",
   InvalidGuess: () => "Pick a number between 1 and 3.",
   CooldownActive: ([nextPlayAt], nowMs) => cooldownMessage(nextPlayAt, nowMs),
+  // Commit–reveal (#2). Provisional copy until the play flow lands in #18.
+  NoPendingCommit: () => "There's no locked-in guess to reveal. Make a guess first.",
+  RevealTooEarly: () => "Your guess is locked in. Wait for the next block, then reveal it.",
+  RevealWindowClosed: () =>
+    "It's too late to reveal this guess, so it counts as a loss. You can play again once your cooldown ends.",
+  CommitMismatch: () =>
+    "This doesn't match the guess you locked in. Reveal with the same number and secret.",
+  BlockhashUnavailable: () => "The draw isn't available right now. Try revealing again.",
   ReceiverNotMember: () => "This address isn't a registered member.",
   InsufficientPoints: ([have, need]) =>
     `You need ${need} points but have ${have}.`,

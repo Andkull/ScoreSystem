@@ -1,5 +1,4 @@
 import {
-  parseEventLogs,
   type Address,
   type Hash,
   type ReadContractReturnType,
@@ -123,28 +122,15 @@ export async function transferPoints(to: Address, amount: bigint) {
   return waitForConfirmation(await wallet.writeContract(request));
 }
 
+// TEMPORARY until #18: the contract replaced playGame with commit + reveal
+// (#2), and the frontend flow for that is #18. Until then playing fails with a
+// readable message instead of calling a function the contract no longer has.
+// The signature is kept so GameComponent and its tests stay unchanged; #18
+// replaces this whole function (and drops the old fixed 100k gas limit:
+// reveal's gas estimate is exact now, and a first win needs more than 100k).
 export async function playGame(guess: bigint): Promise<GameResult> {
-  const { wallet, account } = await getSigner();
-  const { request } = await publicClient.simulateContract({
-    ...scoreSystem,
-    functionName: "playGame",
-    args: [guess],
-    account,
-    // Fixed limit: the random result depends on block.timestamp, so gas
-    // estimation can pick the cheaper losing path and a win runs out of gas.
-    gas: 100_000n,
-  });
-  const receipt = await waitForConfirmation(
-    await wallet.writeContract(request),
+  void guess; // #18: becomes the committed guess.
+  throw new UserFacingError(
+    "Playing is paused while the game moves to a fairer two-step draw. Check back soon.",
   );
-
-  const [event] = parseEventLogs({
-    abi: scoreSystemAbi,
-    eventName: "GamePlayed",
-    logs: receipt.logs,
-  });
-  if (!event) throw new UserFacingError("Game result missing from transaction");
-
-  const { won, guessedNumber, correctNumber } = event.args;
-  return { won, guessedNumber, correctNumber };
 }

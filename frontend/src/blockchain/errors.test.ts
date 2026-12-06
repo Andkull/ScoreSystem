@@ -160,7 +160,9 @@ describe('getErrorMessage: ScoreSystem custom errors', () => {
       .map((item) => item.name);
     // Deliberately pinned: adding a contract error should be a conscious
     // change here too, not only a new entry in the message table.
-    expect(names).toHaveLength(13);
+    // 18: #2 added NoPendingCommit, RevealTooEarly, RevealWindowClosed,
+    // CommitMismatch and BlockhashUnavailable.
+    expect(names).toHaveLength(18);
     for (const name of names) {
       const item = scoreSystemAbi.find(
         (entry) => entry.type === 'error' && entry.name === name,

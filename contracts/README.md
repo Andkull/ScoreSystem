@@ -5,19 +5,74 @@ A decentralized guessing game built with Solidity and the [Foundry](https://book
 ## 🎮 Features
 
 - **User Registration:** Players must register before interacting with the game.
-- **Daily Guessing Game:** Players guess a number between 1 and 3. A correct guess earns `WIN_REWARD` (10) points. Includes a strict `COOLDOWN_TIME` (24-hour) cooldown preventing spam.
+- **Daily Guessing Game:** Players guess a number between 1 and 3 in two steps, commit then reveal, so the result can't be predicted. A correct guess earns `WIN_REWARD` (10) points. A strict `COOLDOWN_TIME` (24-hour) cooldown, counted from the commit, prevents spam.
+- **Streaks:** Each player has a `currentStreak` of won games and a `bestStreak`. Playing on time keeps the streak; a long gap resets it.
 - **Point Economy:** Players can securely transfer their earned points to other registered members.
 - **Rewards Store:** Players who accumulate 50 points can redeem them for a virtual T-Shirt.
 - **Admin Controls:** The deployer becomes the owner (OpenZeppelin `Ownable2Step`) and can grant up to `MAX_ADMIN_GRANT` (50) points per call. Ownership is handed over in two steps (`transferOwnership`, then `acceptOwnership`) and can't be renounced.
 
 ## 📖 Read API
 
-The game's numbers are public constants, so clients read them instead of hardcoding them: `WIN_REWARD` (10), `COOLDOWN_TIME` (1 day), `TSHIRT_COST` (50) and `MAX_ADMIN_GRANT` (50).
+The game's numbers are public constants, so clients read them instead of hardcoding them: `WIN_REWARD` (10), `COOLDOWN_TIME` (1 day), `REVEAL_WINDOW` (256 blocks), `STREAK_WINDOW` (2 days), `TSHIRT_COST` (50) and `MAX_ADMIN_GRANT` (50).
 
-- `getPlayerData(address) returns (PlayerView)` – a named struct `{ score, registered, wonTshirt, lastPlayed, nextPlayAt }`. It never reverts; an unregistered address returns all zero/false fields. `PlayerView` is separate from the storage struct, so storage can change without changing this API.
-- `nextPlayAt(address) returns (uint256)` – the earliest unix time at which the player passes the cooldown: `playGame` is allowed by the cooldown exactly when `block.timestamp >= nextPlayAt`. It is `0` for a player who has never played, and also for an unregistered address (registration is a separate check: `playGame` reverts with `NotRegistered`). It depends only on stored state, so once the cooldown has passed it is a timestamp in the past until the next play; clients can cache it and count down locally.
+- `getPlayerData(address) returns (PlayerView)` – a named struct. It never reverts; an unregistered address returns all zero/false fields. `PlayerView` is separate from the storage struct, so storage can change without changing this API.
 
-> **Note on Randomness:** For simplicity and local demonstration purposes, this project uses `block.timestamp` alongside `msg.sender` to generate pseudo-random numbers. In a mainnet production environment, a verifiable randomness oracle (such as Chainlink VRF) would be implemented to prevent validator manipulation.
+  | Field | Meaning |
+  | --- | --- |
+  | `score`, `registered`, `wonTshirt` | As before. |
+  | `lastPlayed` | Unix time of the last `commit` (a play starts at its commit), `0` if never played. |
+  | `nextPlayAt` | Same as `nextPlayAt(address)`. |
+  | `commitHash`, `commitBlock` | The pending commit, both `0` when none is pending. |
+  | `revealDeadlineBlock` | Last block in which the pending commit can be revealed (`commitBlock + 256`), `0` when none. |
+  | `commitExpired` | A commit is pending and its window has closed: it is a loss, cleared by the next `commit`. |
+  | `currentStreak` | Won games in the current streak; already `0` once the streak has lapsed, before the next commit stores the reset. |
+  | `bestStreak` | Longest streak so far. |
+  | `streakDeadline` | Last unix second at which a commit keeps the streak (`lastPlayed + STREAK_WINDOW`), `0` if never played. |
+
+  `commitExpired` depends on `block.number` and `currentStreak` on `block.timestamp`; every other field is stored state.
+- `nextPlayAt(address) returns (uint256)` – the earliest unix time at which the player passes the cooldown: `commit` is allowed exactly when `block.timestamp >= nextPlayAt`. The cooldown starts at the commit, not the reveal. It is `0` for a player who has never played, and also for an unregistered address (registration is a separate check: `commit` reverts with `NotRegistered`). It depends only on stored state, so once the cooldown has passed it is a timestamp in the past until the next commit; clients can cache it and count down locally.
+- `commitHashOf(guess, salt, player) returns (bytes32)` – the hash `commit` expects (pure; see below).
+
+## 🎲 Commit–reveal
+
+A game takes two transactions:
+
+1. **`commit(bytes32 hash)`** locks in a hidden guess and starts the cooldown. Emits `Committed(player, commitHash, commitBlock)`.
+2. **`reveal(uint256 guess, bytes32 salt)`** from the block after the commit up to 256 blocks after it. The contract checks the hash, then draws the winning number from the hash of the commit block, which didn't exist when the guess was committed:
+
+   ```solidity
+   correct = uint256(keccak256(abi.encode(blockhash(commitBlock), salt, player))) % 3 + 1;
+   ```
+
+   Emits `GamePlayed(player, won, guessedNumber, correctNumber)`, plus `StreakUpdated` on a win.
+
+**The hash** is `keccak256(abi.encode(uint256 guess, bytes32 salt, address player))`: standard ABI encoding, not `encodePacked`, so every field is a full 32-byte word and there is no packing ambiguity. In viem:
+
+```ts
+const hash = keccak256(encodeAbiParameters(
+  [{ type: "uint256" }, { type: "bytes32" }, { type: "address" }],
+  [guess, salt, player],
+));
+```
+
+Use a fresh random 32-byte salt for every game and keep it until the reveal. Golden vector (checked in `test_CommitHashGoldenVector`): guess `2`, salt `0x00…01` (`bytes32(uint256(1))`), player `0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266` gives `0xf545719bd851c898b8ddbcf3d4e83b6c65e24dbd7ea7e00b0e540817cf321eb7`.
+
+**Reveal errors:** `NoPendingCommit`, `RevealTooEarly(firstRevealBlock)` (same block as the commit), `RevealWindowClosed(lastRevealBlock)` (more than 256 blocks later), `CommitMismatch` (wrong guess or salt, or someone else's preimage: the player is part of the hash), `InvalidGuess(guess)` (a committed guess outside 1–3), `BlockhashUnavailable` (never expected inside the window).
+
+**Unrevealed commits are losses.** A commit that is never revealed earns nothing. The next `commit` (allowed once the cooldown has passed) records it with `CommitForfeited(player, commitBlock)`, whether its window has closed or not: on Anvil a day can pass in a few blocks, so this keeps a player with a lost salt from being locked out, and forfeiting is never better than revealing. `getPlayerData(...).commitExpired` shows an expired commit before that happens.
+
+**Gas.** Gas estimation is accurate again: at reveal time the commit block's hash is fixed, so a simulation takes the same path as the mined transaction. Worst cases from `forge test --gas-report` (execution only, add 21,000 for the transaction): `commit` 92,922, `reveal` 98,267 (first win). The frontend's fixed 100k limit from `playGame` would be too low for `reveal`; #18 should drop it.
+
+## 🔥 Streaks
+
+A streak counts days **won**, and the gap is measured between commits:
+
+- A win adds 1 to `currentStreak` (and raises `bestStreak` if it passes it). A loss, including an unrevealed commit, leaves it unchanged.
+- If more than `STREAK_WINDOW` (two cooldowns, 2 days) passes between two commits, the streak resets to 0 at the second commit (`StreakUpdated(player, 0, bestStreak)`), before that game's result applies. A commit exactly `STREAK_WINDOW` after the previous one keeps the streak.
+- An unrevealed commit is still a play on time: it keeps the streak alive for the next one.
+- `StreakUpdated(player, currentStreak, bestStreak)` is emitted whenever either value changes.
+
+> **Note on randomness:** a player can't predict the result, but the producer of the commit block could bias it by withholding a block. Fine for a points game; a deployment with real value would use a verifiable randomness source such as Chainlink VRF.
 
 ## 🛠️ Prerequisites
 
@@ -41,7 +96,7 @@ forge build
 
 3. Run Tests
 
-The project includes a robust test suite testing access controls, point transfers, and time-manipulation for the 24-hour cooldown logic. Run the tests via:
+The project includes a robust test suite testing access controls, point transfers, commit–reveal (block rolls and controlled block hashes), streaks, and time-manipulation for the 24-hour cooldown logic. Run the tests via:
 ```shell
 forge test
 ```
