@@ -13,11 +13,21 @@ import {
 import { parseAccount } from 'viem/accounts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  commitGuess,
   findTransactionReceipt,
-  playGame,
+  getLatestBlockNumber,
   readGameResult,
   registerPlayer,
+  REVEAL_GAS,
+  revealGuess,
 } from './contractFunctions';
+import {
+  appSecretScope,
+  commitHashOf,
+  findCommitSecret,
+  saveCommitSecret,
+  secretsStorageKey,
+} from './commitSecrets';
 import { scoreSystemAbi } from './abi';
 import { getErrorMessage, UserFacingError } from './errors';
 import {
@@ -37,6 +47,7 @@ vi.mock('./viem', () => ({
     waitForTransactionReceipt: vi.fn(),
     getTransactionReceipt: vi.fn(),
     getTransaction: vi.fn(),
+    getBlockNumber: vi.fn(),
   },
   getWalletClient: vi.fn(),
 }));
@@ -64,6 +75,22 @@ function receipt(overrides: Partial<TransactionReceipt> = {}) {
     transactionHash: HASH,
     ...overrides,
   } as TransactionReceipt;
+}
+
+// A GamePlayed event for a guess of 2, as `address` would emit it.
+function gamePlayedLog(address: Address, won: boolean, correct: bigint) {
+  return {
+    address,
+    topics: encodeEventTopics({
+      abi: scoreSystemAbi,
+      eventName: 'GamePlayed',
+      args: { player: ACCOUNT },
+    }),
+    data: encodeAbiParameters(
+      [{ type: 'bool' }, { type: 'uint256' }, { type: 'uint256' }],
+      [won, 2n, correct],
+    ),
+  } as unknown as Log<bigint, number, false>;
 }
 
 describe('contract writes', () => {
@@ -239,13 +266,6 @@ describe('contract writes', () => {
     expect(getErrorMessage(error)).toBe((error as Error).message);
   });
 
-  // TEMPORARY until #18 replaces playGame with commit + reveal.
-  it("pauses playing with a readable message while commit-reveal lands", async () => {
-    const error = await playGame(ACCOUNT, 1n).catch((e: unknown) => e);
-    expect(getErrorMessage(error)).toMatch(/fairer two-step draw/);
-    expect(publicClient.simulateContract).not.toHaveBeenCalled();
-  });
-
   // Simulates the wallet replacing the transaction while it is awaited.
   function replacedWith(reason: ReplacementReturnType['reason'], mined: TransactionReceipt) {
     vi.mocked(publicClient.waitForTransactionReceipt).mockImplementation(
@@ -317,21 +337,6 @@ describe('findTransactionReceipt', () => {
 });
 
 describe('readGameResult', () => {
-  function gamePlayedLog(address: Address, won: boolean, correct: bigint) {
-    return {
-      address,
-      topics: encodeEventTopics({
-        abi: scoreSystemAbi,
-        eventName: 'GamePlayed',
-        args: { player: ACCOUNT },
-      }),
-      data: encodeAbiParameters(
-        [{ type: 'bool' }, { type: 'uint256' }, { type: 'uint256' }],
-        [won, 2n, correct],
-      ),
-    } as unknown as Log<bigint, number, false>;
-  }
-
   it('says the game was played when the receipt has no GamePlayed event', () => {
     expect(() => readGameResult(receipt())).toThrow(ResultUnreadableError);
   });
@@ -351,5 +356,196 @@ describe('readGameResult', () => {
   it("ignores another contract's GamePlayed event", () => {
     const logs = [gamePlayedLog(OTHER, true, 2n)];
     expect(() => readGameResult(receipt({ logs }))).toThrow(ResultUnreadableError);
+  });
+});
+
+describe('commit–reveal', () => {
+  const SALT: Hash = `0x${'5a'.repeat(32)}`;
+  const OLD_SALT: Hash = `0x${'4b'.repeat(32)}`;
+  const scope = appSecretScope(ACCOUNT);
+  let writeContract: ReturnType<typeof vi.fn>;
+
+  // The one secret saved for ACCOUNT, as stored.
+  function savedEntries(): Record<string, { guess: number; salt: Hash }> {
+    return JSON.parse(localStorage.getItem(secretsStorageKey(scope)) ?? '{}');
+  }
+
+  beforeEach(() => {
+    writeContract = vi.fn(async () => HASH);
+    vi.mocked(getWalletClient).mockReturnValue({
+      getAddresses: vi.fn(async () => [ACCOUNT]),
+      writeContract,
+    } as never);
+    // Echoes its parameters into `request`, as real viem does, so what is
+    // sent can be checked against what was simulated.
+    vi.mocked(publicClient.simulateContract).mockImplementation(
+      async (params) => ({ request: { ...params } }) as never,
+    );
+    vi.mocked(publicClient.getTransaction).mockResolvedValue(SENT as never);
+  });
+
+  describe('commitGuess', () => {
+    it('commits the hash of the guess and a salt it saved first', async () => {
+      vi.mocked(publicClient.waitForTransactionReceipt).mockResolvedValue(receipt());
+      // At send time the secret must already be stored.
+      let storedAtSend: Record<string, unknown> | undefined;
+      writeContract.mockImplementation(async () => {
+        storedAtSend = savedEntries();
+        return HASH;
+      });
+      const onSubmitted = vi.fn();
+
+      const committed = await commitGuess(ACCOUNT, 2n, onSubmitted);
+
+      const entries = savedEntries();
+      const [hash] = Object.keys(entries);
+      const { guess, salt } = entries[hash!]!;
+      expect(guess).toBe(2);
+      expect(commitHashOf(2n, salt, ACCOUNT)).toBe(hash);
+      expect(committed).toBe(hash);
+      expect(storedAtSend).toEqual(entries);
+      expect(publicClient.simulateContract).toHaveBeenCalledWith(
+        expect.objectContaining({ functionName: 'commit', args: [hash], account: ACCOUNT }),
+      );
+      expect(writeContract).toHaveBeenCalledWith(
+        expect.objectContaining({ functionName: 'commit', args: [hash] }),
+      );
+      expect(onSubmitted).toHaveBeenCalledExactlyOnceWith(HASH);
+    });
+
+    it("sends nothing when the browser won't save the secret", async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const setItem = vi
+        .spyOn(Storage.prototype, 'setItem')
+        .mockImplementation(() => {
+          throw new DOMException('denied', 'SecurityError');
+        });
+
+      const thrown = await commitGuess(ACCOUNT, 2n).catch((e: unknown) => e);
+
+      expect(thrown).toBeInstanceOf(UserFacingError);
+      expect(getErrorMessage(thrown)).toBe(
+        "Your browser didn't let this site save your guess, so nothing was sent. Allow site data for this page and try again.",
+      );
+      expect(writeContract).not.toHaveBeenCalled();
+      setItem.mockRestore();
+      error.mockRestore();
+    });
+
+    it('saves nothing when the commit would revert', async () => {
+      const revert = new Error('CooldownActive');
+      vi.mocked(publicClient.simulateContract).mockRejectedValue(revert);
+
+      await expect(commitGuess(ACCOUNT, 2n)).rejects.toBe(revert);
+      expect(localStorage.getItem(secretsStorageKey(scope))).toBeNull();
+      expect(writeContract).not.toHaveBeenCalled();
+    });
+
+    it('forgets older secrets once the new commit is mined', async () => {
+      const older = commitHashOf(1n, OLD_SALT, ACCOUNT);
+      saveCommitSecret(scope, older, { guess: 1n, salt: OLD_SALT }, localStorage, 1);
+      vi.mocked(publicClient.waitForTransactionReceipt).mockResolvedValue(receipt());
+
+      const hash = await commitGuess(ACCOUNT, 3n);
+
+      expect(findCommitSecret(scope, older)).toBeUndefined();
+      expect(findCommitSecret(scope, hash)).toMatchObject({ guess: 3n });
+    });
+
+    it("keeps older secrets while the new commit isn't confirmed", async () => {
+      const older = commitHashOf(1n, OLD_SALT, ACCOUNT);
+      saveCommitSecret(scope, older, { guess: 1n, salt: OLD_SALT }, localStorage, 1);
+      vi.mocked(publicClient.waitForTransactionReceipt).mockRejectedValue(
+        new WaitForTransactionReceiptTimeoutError({ hash: HASH }),
+      );
+
+      await expect(commitGuess(ACCOUNT, 3n)).rejects.toBeInstanceOf(ReceiptUnavailableError);
+      expect(findCommitSecret(scope, older)).toEqual({ guess: 1n, salt: OLD_SALT });
+    });
+  });
+
+  describe('revealGuess', () => {
+    const secret = { guess: 2n, salt: SALT };
+    const commitHash = commitHashOf(2n, SALT, ACCOUNT);
+
+    beforeEach(() => {
+      saveCommitSecret(scope, commitHash, secret);
+    });
+
+    it('simulates on the pending block and sends with a fixed gas limit', async () => {
+      vi.mocked(publicClient.waitForTransactionReceipt).mockResolvedValue(
+        receipt({ logs: [gamePlayedLog(CONTRACT, true, 2n)] }),
+      );
+
+      await revealGuess(ACCOUNT, secret);
+
+      expect(publicClient.simulateContract).toHaveBeenCalledWith(
+        expect.objectContaining({
+          functionName: 'reveal',
+          args: [2n, SALT],
+          account: ACCOUNT,
+          blockTag: 'pending',
+          gas: REVEAL_GAS,
+        }),
+      );
+      const [sent] = writeContract.mock.calls[0]!;
+      expect(sent).toMatchObject({ functionName: 'reveal', args: [2n, SALT], gas: REVEAL_GAS });
+      expect(sent).not.toHaveProperty('blockTag');
+    });
+
+    it('returns the result and forgets the secret once mined', async () => {
+      vi.mocked(publicClient.waitForTransactionReceipt).mockResolvedValue(
+        receipt({ logs: [gamePlayedLog(CONTRACT, false, 3n)] }),
+      );
+      const onSubmitted = vi.fn();
+
+      await expect(revealGuess(ACCOUNT, secret, onSubmitted)).resolves.toEqual({
+        won: false,
+        guessedNumber: 2n,
+        correctNumber: 3n,
+      });
+      expect(onSubmitted).toHaveBeenCalledExactlyOnceWith(HASH);
+      expect(findCommitSecret(scope, commitHash)).toBeUndefined();
+    });
+
+    it("forgets the secret even when the mined reveal's result can't be read", async () => {
+      vi.mocked(publicClient.waitForTransactionReceipt).mockResolvedValue(receipt());
+
+      await expect(revealGuess(ACCOUNT, secret)).rejects.toBeInstanceOf(ResultUnreadableError);
+      expect(findCommitSecret(scope, commitHash)).toBeUndefined();
+    });
+
+    it('keeps the secret when the reveal reverts on chain', async () => {
+      vi.mocked(publicClient.waitForTransactionReceipt).mockResolvedValue(
+        receipt({ status: 'reverted' }),
+      );
+
+      await expect(revealGuess(ACCOUNT, secret)).rejects.toBeInstanceOf(TransactionRevertedError);
+      expect(findCommitSecret(scope, commitHash)).toEqual(secret);
+    });
+
+    it("keeps the secret when the reveal's receipt can't be fetched", async () => {
+      vi.mocked(publicClient.waitForTransactionReceipt).mockRejectedValue(
+        new WaitForTransactionReceiptTimeoutError({ hash: HASH }),
+      );
+
+      await expect(revealGuess(ACCOUNT, secret)).rejects.toBeInstanceOf(ReceiptUnavailableError);
+      expect(findCommitSecret(scope, commitHash)).toEqual(secret);
+    });
+
+    it('keeps the secret when the reveal would revert', async () => {
+      const revert = new Error('RevealTooEarly');
+      vi.mocked(publicClient.simulateContract).mockRejectedValue(revert);
+
+      await expect(revealGuess(ACCOUNT, secret)).rejects.toBe(revert);
+      expect(writeContract).not.toHaveBeenCalled();
+      expect(findCommitSecret(scope, commitHash)).toEqual(secret);
+    });
+  });
+
+  it('reads the latest block number uncached', async () => {
+    vi.mocked(publicClient.getBlockNumber).mockResolvedValue(42n);
+    await expect(getLatestBlockNumber()).resolves.toBe(42n);
+    expect(publicClient.getBlockNumber).toHaveBeenCalledWith({ cacheTime: 0 });
   });
 });

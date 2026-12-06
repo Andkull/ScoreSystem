@@ -4,6 +4,7 @@ import {
   TransactionReceiptNotFoundError,
   type Address,
   type Hash,
+  type Hex,
   type ReadContractReturnType,
   type ReplacementReturnType,
   type TransactionReceipt,
@@ -13,6 +14,15 @@ import { publicClient, getWalletClient } from "./viem";
 import { scoreSystemAddress } from "./contract";
 import { scoreSystemAbi } from "./abi";
 import { UserFacingError } from "./errors";
+import {
+  appSecretScope,
+  commitHashOf,
+  forgetCommitSecret,
+  newSalt,
+  pruneOlderThan,
+  saveCommitSecret,
+  type CommitSecret,
+} from "./commitSecrets";
 import {
   ReceiptUnavailableError,
   ResultUnreadableError,
@@ -237,21 +247,78 @@ export async function transferPoints(
   return waitForConfirmation(await wallet.writeContract(request), onSubmitted);
 }
 
-// TEMPORARY until #18: the contract replaced playGame with commit + reveal
-// (#2), and the frontend flow for that is #18. Until then playing fails with a
-// readable message instead of calling a function the contract no longer has.
-// #18 replaces this function.
-export async function playGame(
+// Gas for a reveal, sent explicitly. Wallets estimate at the latest block,
+// where a reveal sent right after its commit still reverts RevealTooEarly
+// (the reveal needs the block after the commit), so their estimate fails.
+// Measured on Anvil: a first win (the costliest path) used 100,319 gas
+// (estimated 109,919 at the pending block), a loss about 31k.
+export const REVEAL_GAS = 150_000n;
+
+// Step one of a play: locks in `guess` as a hash with a fresh random salt and
+// returns that hash. The secret is saved in this browser before anything is
+// sent (if it can't be, nothing is sent: the commit could never be revealed).
+// Once mined, secrets of commits it replaced are forgotten.
+export async function commitGuess(
   from: Address | undefined,
   guess: bigint,
   onSubmitted?: OnSubmitted,
+): Promise<Hex> {
+  const { wallet, account } = await getSigner(from);
+  const salt = newSalt();
+  const hash = commitHashOf(guess, salt, account);
+  const scope = appSecretScope(account);
+  const { request } = await publicClient.simulateContract({
+    ...scoreSystem,
+    functionName: "commit",
+    args: [hash],
+    account,
+  });
+  saveCommitSecret(scope, hash, { guess, salt });
+  await waitForConfirmation(await wallet.writeContract(request), onSubmitted);
+  pruneOlderThan(scope, hash);
+  return hash;
+}
+
+// Step two: reveals the committed guess and returns the game's result. Both
+// the simulation and the send use the pending block and REVEAL_GAS, so a
+// reveal right after its commit works (see REVEAL_GAS). The secret is
+// forgotten once the reveal is mined, even if its result can't be read; a
+// reveal that fails or may not have landed keeps it, to try again.
+export async function revealGuess(
+  from: Address | undefined,
+  secret: CommitSecret,
+  onSubmitted?: OnSubmitted,
 ): Promise<GameResult> {
-  void from;
-  void guess;
-  void onSubmitted;
-  throw new UserFacingError(
-    "Playing is paused while the game moves to a fairer two-step draw. Check back soon.",
+  const { wallet, account } = await getSigner(from);
+  const { request } = await publicClient.simulateContract({
+    ...scoreSystem,
+    functionName: "reveal",
+    args: [secret.guess, secret.salt],
+    account,
+    blockTag: "pending",
+    gas: REVEAL_GAS,
+  });
+  // The block tag was for the simulation only. viem copies it into `request`
+  // at runtime (its type leaves it out), so it is dropped before sending.
+  const { blockTag: _simulatedAt, ...sendable } = request as typeof request & {
+    blockTag?: unknown;
+  };
+  void _simulatedAt;
+  const receipt = await waitForConfirmation(
+    await wallet.writeContract({ ...sendable, gas: REVEAL_GAS }),
+    onSubmitted,
   );
+  forgetCommitSecret(
+    appSecretScope(account),
+    commitHashOf(secret.guess, secret.salt, account),
+  );
+  return readGameResult(receipt);
+}
+
+// The chain's current block, for the reveal window countdown. Uncached: the
+// client otherwise reuses a block number for a few seconds.
+export async function getLatestBlockNumber(): Promise<bigint> {
+  return publicClient.getBlockNumber({ cacheTime: 0 });
 }
 
 // The game's outcome from its mined receipt (also used by "Check again").

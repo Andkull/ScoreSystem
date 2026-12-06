@@ -63,6 +63,7 @@ describe('App network guard', () => {
       retry: vi.fn(async () => {}),
     });
     vi.mocked(usePlayerData).mockReturnValue({
+      latestBlock: undefined,
       player: playerData({ registered: false }),
       error: undefined,
       refresh: vi.fn(async () => {}),

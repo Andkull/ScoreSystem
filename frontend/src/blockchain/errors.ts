@@ -35,13 +35,15 @@ const customErrorMessages: {
   AlreadyRegistered: () => "You're already registered.",
   InvalidGuess: () => "Pick a number between 1 and 3.",
   CooldownActive: ([nextPlayAt], nowMs) => cooldownMessage(nextPlayAt, nowMs),
-  // Commit–reveal (#2). Provisional copy until the play flow lands in #18.
-  NoPendingCommit: () => "There's no locked-in guess to reveal. Make a guess first.",
-  RevealTooEarly: () => "Your guess is locked in. Wait for the next block, then reveal it.",
+  // Commit–reveal (#2, #18).
+  NoPendingCommit: () =>
+    "There's no locked-in guess to reveal. It may already be revealed; refresh to see your result.",
+  RevealTooEarly: () =>
+    "Your guess was locked in moments ago. Try revealing again in a few seconds.",
   RevealWindowClosed: () =>
-    "It's too late to reveal this guess, so it counts as a loss. You can play again once your cooldown ends.",
+    "The reveal window closed (256 blocks after your guess), so this play counts as a loss. You can play again once your cooldown ends.",
   CommitMismatch: () =>
-    "This doesn't match the guess you locked in. Reveal with the same number and secret.",
+    "That guess doesn't match your commit, so it can't be revealed. If you played from another device or browser, reveal it there.",
   // Unreachable on Ethereum L1 inside the reveal window; retrying can't help.
   BlockhashUnavailable: () =>
     "This round can't be resolved, so it counts as a loss. You can play again once your cooldown ends.",

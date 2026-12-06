@@ -12,6 +12,7 @@ import {
   ResourceUnavailableRpcError,
   TimeoutError,
   UserRejectedRequestError,
+  zeroHash,
 } from 'viem';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { scoreSystemAbi } from './abi';
@@ -99,6 +100,26 @@ describe('getErrorMessage: ScoreSystem custom errors', () => {
     ['ZeroAmount', [], 'Enter a whole number of points greater than 0.'],
     ['SelfTransfer', [], "You can't send points to yourself."],
     ['ZeroCommit', [], "Your guess couldn't be locked in. Make your guess again."],
+    [
+      'NoPendingCommit',
+      [],
+      "There's no locked-in guess to reveal. It may already be revealed; refresh to see your result.",
+    ],
+    [
+      'RevealTooEarly',
+      [41n],
+      'Your guess was locked in moments ago. Try revealing again in a few seconds.',
+    ],
+    [
+      'RevealWindowClosed',
+      [296n],
+      'The reveal window closed (256 blocks after your guess), so this play counts as a loss. You can play again once your cooldown ends.',
+    ],
+    [
+      'CommitMismatch',
+      [],
+      "That guess doesn't match your commit, so it can't be revealed. If you played from another device or browser, reveal it there.",
+    ],
     [
       'BlockhashUnavailable',
       [],
@@ -461,9 +482,9 @@ describe('getErrorMessage: contract older than the app', () => {
       new ContractFunctionRevertedError({
         abi: scoreSystemAbi,
         data: truncated,
-        functionName: 'playGame',
+        functionName: 'commit',
       }),
-      { abi: scoreSystemAbi, functionName: 'playGame', args: [1n] },
+      { abi: scoreSystemAbi, functionName: 'commit', args: [zeroHash] },
     );
     const message = getErrorMessage(error);
     expect(message).not.toBe(STALE);

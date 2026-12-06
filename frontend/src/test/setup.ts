@@ -8,4 +8,6 @@ afterEach(() => {
   cleanup();
   // Module memory that outlives a component; tests must not share it.
   pendingWritesForTests.clear();
+  // Commit secrets (commitSecrets.ts) live in localStorage.
+  localStorage.clear();
 });

@@ -7,7 +7,7 @@ import type { TxState } from "../hooks/useTransaction";
 // Module memory only, on purpose: a page reload clears it, which is the way
 // out the UI offers when the wallet shows a write was cancelled.
 
-export type WriteKind = "register" | "play" | "transfer" | "tshirt" | "admin";
+export type WriteKind = "register" | "commit" | "reveal" | "transfer" | "tshirt" | "admin";
 
 // Who else a write changed (a transfer's recipient, an admin grant's member):
 // their data is refreshed and checked after it settles.

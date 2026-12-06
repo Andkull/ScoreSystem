@@ -12,6 +12,7 @@ import { BodyComponent } from './BodyComponent';
 vi.mock('../../blockchain/contractFunctions', () => ({
   getGameConfig: vi.fn(),
   getPlayerData: vi.fn(),
+  getLatestBlockNumber: vi.fn(),
   registerPlayer: vi.fn(),
 }));
 // The cards have their own tests.
