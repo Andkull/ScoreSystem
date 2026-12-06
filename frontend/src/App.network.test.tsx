@@ -87,7 +87,7 @@ describe('App network guard', () => {
     render(<App />);
 
     expect(await screen.findByRole('region', { name: 'Wrong network' })).toBeInTheDocument();
-    expect(screen.getByText('Network: Ethereum mainnet (wrong network)')).toBeInTheDocument();
+    expect(screen.getByText(/^Network:/)).toHaveTextContent('Network: Ethereum mainnet (wrong network)');
     // aria-disabled, not disabled: the button keeps keyboard focus.
     expect(registerButton()).toHaveAttribute('aria-disabled', 'true');
     const reasonId = registerButton().getAttribute('aria-describedby');

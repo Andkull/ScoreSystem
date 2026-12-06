@@ -60,7 +60,7 @@ describe('NetworkBanner', () => {
     renderBanner({
       notice: { tone: 'info', text: 'Network switch cancelled in your wallet.' },
     });
-    expect(screen.getByRole('status')).toHaveTextContent('Network switch cancelled');
+    expect(screen.getByText(/Network switch cancelled/)).toHaveAttribute('role', 'status');
     expect(screen.getByRole('button', { name: `Switch to ${APP_NAME}` })).not.toHaveAttribute(
       'aria-disabled',
     );

@@ -1057,6 +1057,10 @@ button[aria-disabled='true'][aria-describedby~='wrong-network-hint'] {
 }
 
 @media (max-width: 520px) {
+    .networkPillSuffix {
+        display: none;
+    }
+
     .headerInner {
         padding: 0 16px;
     }

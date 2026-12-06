@@ -28,9 +28,16 @@ function networkLabel(network: NetworkState | undefined) {
   if (chainId === undefined) {
     return network?.chainUnknown ? 'Network: unknown' : `Network: ${chainConfig.chain.name}`;
   }
-  return network?.wrongChain
-    ? `Network: ${networkName(chainId)} (wrong network)`
-    : `Network: ${networkName(chainId)}`;
+  // The suffix is hidden on narrow screens (App.css), where the banner below
+  // says it in full; the pill would otherwise wrap the header onto more rows.
+  return network?.wrongChain ? (
+    <>
+      Network: {networkName(chainId)}
+      <span className='networkPillSuffix'> (wrong network)</span>
+    </>
+  ) : (
+    `Network: ${networkName(chainId)}`
+  );
 }
 
 export function HeaderComponent({

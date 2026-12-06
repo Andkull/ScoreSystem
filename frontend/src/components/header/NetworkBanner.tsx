@@ -64,12 +64,12 @@ export function NetworkBanner({
           {switching && <span className='spinner' aria-hidden='true' />}
           {switching ? 'Confirm in your wallet...' : `Switch to ${appName}`}
         </button>
-        {/* The button's new label isn't announced while it has focus. */}
-        {switching && (
-          <p className='visuallyHidden' role='status'>
-            Confirm the network switch in your wallet.
-          </p>
-        )}
+        {/* The button's new label isn't announced while it has focus. The
+            region stays mounted so screen readers announce the text when it
+            appears (a region inserted with its text is often skipped). */}
+        <p className='visuallyHidden' role='status'>
+          {switching ? 'Confirm the network switch in your wallet.' : ''}
+        </p>
       </div>
 
       {/* Shown once per attempt (useNetwork clears it on retry). */}

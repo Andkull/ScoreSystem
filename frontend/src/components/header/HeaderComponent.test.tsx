@@ -106,7 +106,7 @@ describe('HeaderComponent', () => {
       switchNetwork: vi.fn(async () => {}),
     };
     renderHeader({ network });
-    expect(screen.getByText('Network: Ethereum mainnet (wrong network)')).toBeInTheDocument();
+    expect(screen.getByText(/^Network:/)).toHaveTextContent('Network: Ethereum mainnet (wrong network)');
     expect(screen.getByRole('region', { name: 'Wrong network' })).toBeInTheDocument();
   });
 
