@@ -5,6 +5,7 @@ import {
   type PlayerData,
 } from '../../blockchain/contractFunctions';
 import { useMemberLookup } from '../../hooks/useMemberLookup';
+import type { RefreshOptions } from '../../hooks/usePlayerData';
 import { writeKey } from '../../blockchain/pendingWrites';
 import { useTransaction } from '../../hooks/useTransaction';
 import { shortenAddress } from '../../utils/format';
@@ -16,7 +17,8 @@ import { TxStatus } from '../ui/TxStatus';
 type TransferProps = {
   address?: Address;
   player?: PlayerData;
-  onTransferred: () => Promise<void>;
+  // A refresh of the players on screen; see usePlayerData.
+  onTransferred: (options?: RefreshOptions) => Promise<void>;
 };
 
 export function TransferComponent({
@@ -71,7 +73,8 @@ export function TransferComponent({
         await transferPoints(address, recipient, amount, tx.onSubmitted);
         return transfer;
       },
-      onTransferred,
+      // The recipient's balance changed too: its failed refetch counts.
+      () => onTransferred({ also: [recipient] }),
       () => transfer,
     );
     if (done) {
@@ -147,7 +150,9 @@ export function TransferComponent({
 
       <TxStatus
         state={transferTx.status}
-        onCheckAgain={transferTx.checkAgain}
+        // This card's refresh, not the one stored by the card that sent it
+        // (it may have remounted); the sent transfer's details stay stored.
+        onCheckAgain={() => void transferTx.checkAgain({ onSettled: () => onTransferred() })}
         checking={transferTx.checking}
         pausedHintId={transferTx.pausedHintId}
         success={

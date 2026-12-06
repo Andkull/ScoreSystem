@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import type { Address } from 'viem';
 import { adminGivePoints } from '../../blockchain/contractFunctions';
 import { useMemberLookup } from '../../hooks/useMemberLookup';
+import type { RefreshOptions } from '../../hooks/usePlayerData';
 import { writeKey } from '../../blockchain/pendingWrites';
 import { useTransaction } from '../../hooks/useTransaction';
 import { shortenAddress } from '../../utils/format';
@@ -13,7 +14,8 @@ import { TxStatus } from '../ui/TxStatus';
 type AdminProps = {
   // The admin's account, so an unconfirmed award survives a remount.
   account?: Address;
-  onGiven: () => Promise<void>;
+  // A refresh of the players on screen; see usePlayerData.
+  onGiven: (options?: RefreshOptions) => Promise<void>;
   // The contract's MAX_ADMIN_GRANT. The panel only renders once the config
   // (which includes the owner) has loaded, so this is always known; the
   // contract enforces it regardless.
@@ -65,8 +67,9 @@ export function AdminComponent({ account, onGiven, maxGrant }: AdminProps) {
         await adminGivePoints(account, member, validAmount, tx.onSubmitted);
         return given;
       },
-      // Refreshes every player on screen, including the member looked up here.
-      onGiven,
+      // Refreshes every player on screen, including the member looked up
+      // here, whose failed refetch counts.
+      () => onGiven({ also: [member] }),
       () => given,
     );
     if (done) {
@@ -162,7 +165,8 @@ export function AdminComponent({ account, onGiven, maxGrant }: AdminProps) {
 
       <TxStatus
         state={giveTx.status}
-        onCheckAgain={giveTx.checkAgain}
+        // This card's refresh; see TransferComponent.
+        onCheckAgain={() => void giveTx.checkAgain({ onSettled: () => onGiven() })}
         checking={giveTx.checking}
         pausedHintId={giveTx.pausedHintId}
         success={

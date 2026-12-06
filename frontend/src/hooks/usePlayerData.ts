@@ -11,7 +11,17 @@ import { useHeldError } from "./useHeldError";
 
 // Every player read lives under this key, so one refresh after a write
 // updates all of them (the sender and any recipient shown on screen).
+// The key's second element is the player's address as the caller passed it.
 const PLAYERS_KEY = ["player"] as const;
+
+export type RefreshOptions = {
+  // False: never reject (the profile's Retry shows a failed read through
+  // `error` instead).
+  throwOnError?: boolean;
+  // Other players the write changed (a transfer's recipient, an admin
+  // grant's member), whose failed refetch also counts.
+  also?: readonly Address[];
+};
 
 export function usePlayerData(address?: Address) {
   const queryClient = useQueryClient();
@@ -29,17 +39,29 @@ export function usePlayerData(address?: Address) {
     // (TanStack keeps the old data when a refetch fails).
     player: query.isError ? undefined : query.data,
     error: shownError ? getErrorMessage(shownError) : undefined,
-    // Resolves once fresh data has reached the components, so callers such as
-    // useTransaction keep buttons pending until the screen is up to date.
-    // Rejects if a refetch failed (so useTransaction can say the page didn't
-    // refresh), unless `throwOnError` is false: the profile's Retry shows a
-    // failed read through `error` instead.
-    refresh: async ({ throwOnError = true }: { throwOnError?: boolean } = {}) => {
+    // Refetches every player on screen. Resolves once fresh data has reached
+    // the components, so callers such as useTransaction keep buttons pending
+    // until the screen is up to date. Rejects if this player's refetch, or
+    // one in `also`, failed (so useTransaction can say the page didn't
+    // refresh); another player's failure shows only where that player is.
+    refresh: async ({ throwOnError = true, also = [] }: RefreshOptions = {}) => {
+      const watched = [address, ...also]
+        .filter((a): a is Address => a !== undefined)
+        .map((a) => a.toLowerCase());
+      const watchedQueries = () =>
+        queryClient
+          .getQueryCache()
+          .findAll({ queryKey: PLAYERS_KEY })
+          .filter((q) => {
+            const player = q.queryKey[1];
+            return typeof player === "string" && watched.includes(player.toLowerCase());
+          });
+      // A failure counts only if it came from this refresh.
+      const errorsBefore = new Map(
+        watchedQueries().map((q) => [q.queryHash, q.state.errorUpdateCount]),
+      );
       try {
-        await queryClient.invalidateQueries(
-          { queryKey: PLAYERS_KEY },
-          { throwOnError },
-        );
+        await queryClient.invalidateQueries({ queryKey: PLAYERS_KEY });
       } finally {
         // invalidateQueries settles when the cache is updated, but observers
         // are notified on the notify manager's next batch. Queue behind it,
@@ -47,6 +69,13 @@ export function usePlayerData(address?: Address) {
         // TanStack's notify ordering; usePlayerData.test.ts guards it.
         await new Promise<void>((resolve) => notifyManager.schedule(resolve));
       }
+      if (!throwOnError) return;
+      const failed = watchedQueries().find(
+        (q) =>
+          q.state.status === "error" &&
+          q.state.errorUpdateCount > (errorsBefore.get(q.queryHash) ?? 0),
+      );
+      if (failed) throw failed.state.error;
     },
   };
 }

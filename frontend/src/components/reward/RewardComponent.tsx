@@ -89,7 +89,7 @@ export function RewardComponent({
       )}
       <TxStatus
         state={buyTx.status}
-        onCheckAgain={buyTx.checkAgain}
+        onCheckAgain={() => void buyTx.checkAgain({ onSettled: onPurchased })}
         checking={buyTx.checking}
         pausedHintId={buyTx.pausedHintId}
         success={`T-shirt claimed! ${costText} points spent.`}

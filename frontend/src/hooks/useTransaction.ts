@@ -1,9 +1,11 @@
-import { useId, useSyncExternalStore } from "react";
+import { useEffect, useId, useSyncExternalStore } from "react";
 import type { Hash, TransactionReceipt } from "viem";
 import { findTransactionReceipt } from "../blockchain/contractFunctions";
 import { getErrorMessage, isUserRejection } from "../blockchain/errors";
 import {
   getPendingWrite,
+  observePendingWrite,
+  settlePendingWrite,
   subscribePendingWrites,
   updatePendingWrite,
   type UnconfirmedWrite,
@@ -39,6 +41,14 @@ export type TxState<T> =
 
 // Handed to the action so it can report the hash once the wallet has sent it.
 export type TxContext = { onSubmitted: (hash: Hash) => void };
+
+// What "Check again" runs once the receipt is found. A card passes its
+// current ones: after a remount, the ones stored by run() belong to the card
+// that sent the write.
+export type CheckAgainCallbacks<T> = {
+  onSettled?: () => Promise<void>;
+  fromReceipt?: (receipt: TransactionReceipt) => T;
+};
 
 const IDLE = { phase: "idle" } as const;
 
@@ -98,8 +108,9 @@ function unconfirmedState<T>(write: UnconfirmedWrite): TxState<T> {
 // The whole lifecycle lives in the pending-writes store under `key` (see
 // writeKey: account + kind of write), so a card that remounts (e.g. switching
 // accounts away and back) still shows the write in flight, then its outcome,
-// and still blocks a second send. Without a key it is kept under an id of
-// this hook instance, i.e. for its own lifetime only.
+// and still blocks a second send. A settled outcome is dropped when the card
+// unmounts. Without a key it is kept under an id of this hook instance, i.e.
+// for its own lifetime only.
 export function useTransaction<T = unknown>(key?: string) {
   const localId = useId();
   const storeKey = key ?? `local:${localId}`;
@@ -108,6 +119,7 @@ export function useTransaction<T = unknown>(key?: string) {
   const write = useSyncExternalStore(subscribePendingWrites, () =>
     getPendingWrite(storeKey),
   );
+  useEffect(() => observePendingWrite(storeKey), [storeKey]);
 
   // Every status under this key came from a run() of this card, so it
   // carries this card's result type.
@@ -219,18 +231,22 @@ export function useTransaction<T = unknown>(key?: string) {
           inFlight: false,
           pending: false,
         }));
+        settlePendingWrite(runKey);
       }
     }
   }
 
   // Looks the unconfirmed write up again: mined → confirmed or failed (and the
   // usual refresh), not mined yet or lookup failed → still unconfirmed, with
-  // the failed check counted so each one is announced.
-  async function checkAgain(): Promise<void> {
+  // the failed check counted so each one is announced. `callbacks` replace
+  // the ones the sending run() stored, each when given.
+  async function checkAgain(callbacks: CheckAgainCallbacks<T> = {}): Promise<void> {
     const checkKey = storeKey;
     const current = getPendingWrite(checkKey);
     const target = current?.unconfirmed;
     if (!target || current.inFlight) return;
+    const onSettled = callbacks.onSettled ?? target.onSettled;
+    const fromReceipt = callbacks.fromReceipt ?? target.fromReceipt;
     updatePendingWrite(checkKey, (w) => ({
       ...w,
       inFlight: true,
@@ -276,9 +292,9 @@ export function useTransaction<T = unknown>(key?: string) {
         );
       } else {
         try {
-          // The store can't carry T; fromReceipt came from a run() of this
-          // key's card, so it builds this card's result.
-          const result = target.fromReceipt?.(receipt) as T | undefined;
+          // The store can't carry T; a stored fromReceipt came from a run()
+          // of this key's card, so it builds this card's result.
+          const result = fromReceipt?.(receipt) as T | undefined;
           resolveWith({ phase: "confirmed", hash: target.hash, result });
           confirmed = true;
         } catch (err) {
@@ -295,13 +311,14 @@ export function useTransaction<T = unknown>(key?: string) {
         pending: resolved,
       }));
       try {
-        if (resolved) await refreshAfter(checkKey, target.onSettled, confirmed);
+        if (resolved) await refreshAfter(checkKey, onSettled, confirmed);
       } finally {
         updatePendingWrite(checkKey, (w) => ({
           ...w,
           inFlight: false,
           pending: false,
         }));
+        settlePendingWrite(checkKey);
       }
     }
   }

@@ -203,6 +203,55 @@ describe('usePlayerData', () => {
     expect(result.current.error).toBe('Could not reach the node');
   });
 
+  // An unrelated player on screen (e.g. the admin's looked-up member) failing
+  // to refetch must not make a write say the page couldn't refresh.
+  it("refresh ignores a failed refetch of a player the write didn't touch", async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    let bobFails = false;
+    vi.mocked(getPlayerData).mockImplementation(async (address) => {
+      if (address === BOB && bobFails) throw new BaseError('down');
+      return player(10n);
+    });
+    const { wrapper } = createQueryWrapper();
+    const { result } = renderHook(
+      () => ({ alice: usePlayerData(ALICE), bob: usePlayerData(BOB) }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.bob.player?.score).toBe(10n));
+
+    bobFails = true;
+    await act(async () => {
+      await expect(result.current.alice.refresh()).resolves.toBeUndefined();
+    });
+    // Bob's failure is still shown where Bob is shown.
+    expect(result.current.bob.error).toBe('down');
+  });
+
+  it('refresh rejects when a player the write touched fails to refetch', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failure = new BaseError('down');
+    let bobFails = false;
+    vi.mocked(getPlayerData).mockImplementation(async (address) => {
+      if (address === BOB && bobFails) throw failure;
+      return player(10n);
+    });
+    const { wrapper } = createQueryWrapper();
+    const { result } = renderHook(
+      () => ({ alice: usePlayerData(ALICE), bob: usePlayerData(BOB) }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.bob.player?.score).toBe(10n));
+
+    bobFails = true;
+    // Alice sent points to Bob, in any letter case.
+    const recipient = BOB.toLowerCase() as Address;
+    await act(async () => {
+      await expect(
+        result.current.alice.refresh({ also: [recipient] }),
+      ).rejects.toBe(failure);
+    });
+  });
+
   it('a write whose refresh fails is shown as confirmed, refresh failed', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const failure = new BaseError('Could not reach the node');

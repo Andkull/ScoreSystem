@@ -21,7 +21,8 @@ export type UnconfirmedWrite = {
 // Replaced, never mutated, so useSyncExternalStore sees each change.
 // The whole lifecycle of a keyed write lives here, not in the card, so a card
 // that remounts mid-write shows the write and its outcome. A settled outcome
-// stays until reset() dismisses it or a new run replaces it.
+// stays until reset() dismisses it, a new run replaces it, or the last card
+// showing it unmounts (see observePendingWrite).
 export type PendingWrite = {
   // A run or a Check again is under way (including the refresh after it):
   // nothing else may start for this key.
@@ -49,6 +50,53 @@ function isEmpty(write: PendingWrite): boolean {
 
 const writes = new Map<string, PendingWrite>();
 const listeners = new Set<() => void>();
+// Mounted cards per key.
+const observers = new Map<string, number>();
+
+function notify(): void {
+  for (const listener of listeners) listener();
+}
+
+// useTransaction without a key stores under its own instance id: once that
+// card is gone, no later card can read the entry.
+function isLocalKey(key: string): boolean {
+  return key.startsWith("local:");
+}
+
+// Drops `key`'s entry once no card shows it, unless a later card still needs
+// it: a write in flight, or an unconfirmed one (it must stay blocked and
+// checkable after a remount). A settled outcome goes, so switching accounts
+// away and back doesn't show an old "confirmed" or "failed". An outcome that
+// settles while no card is mounted stays for the next one to show; that
+// card's own unmount drops it.
+function dropIfUnobserved(key: string): void {
+  if (observers.has(key)) return;
+  const write = writes.get(key);
+  if (!write || write.inFlight) return;
+  if (write.unconfirmed && !isLocalKey(key)) return;
+  writes.delete(key);
+  notify();
+}
+
+// A mounted card showing `key`; call the returned function on unmount.
+// The drop waits a microtask, so StrictMode's unmount-and-remount (and any
+// other remount in the same task) keeps the outcome.
+export function observePendingWrite(key: string): () => void {
+  observers.set(key, (observers.get(key) ?? 0) + 1);
+  return () => {
+    const left = (observers.get(key) ?? 1) - 1;
+    if (left > 0) observers.set(key, left);
+    else observers.delete(key);
+    queueMicrotask(() => dropIfUnobserved(key));
+  };
+}
+
+// Call when a run or Check again has finished: an unkeyed write whose card
+// unmounted meanwhile is dropped (no card can ever show it). A keyed one is
+// kept for the next card that mounts.
+export function settlePendingWrite(key: string): void {
+  if (isLocalKey(key)) dropIfUnobserved(key);
+}
 
 export function writeKey(
   account: Address | undefined,
@@ -68,7 +116,7 @@ export function updatePendingWrite(
   const next = update(writes.get(key) ?? { inFlight: false });
   if (isEmpty(next)) writes.delete(key);
   else writes.set(key, next);
-  for (const listener of listeners) listener();
+  notify();
 }
 
 export function subscribePendingWrites(listener: () => void): () => void {
@@ -81,5 +129,10 @@ export function subscribePendingWrites(listener: () => void): () => void {
 // For tests: each starts with no pending writes.
 export function clearPendingWrites(): void {
   writes.clear();
-  for (const listener of listeners) listener();
+  notify();
+}
+
+// For tests: how many keys hold an entry.
+export function pendingWriteCount(): number {
+  return writes.size;
 }

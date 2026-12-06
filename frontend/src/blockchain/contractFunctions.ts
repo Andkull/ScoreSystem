@@ -91,17 +91,34 @@ export type OnSubmitted = (hash: Hash) => void;
 // The sent transaction's sender, nonce and fields, so the wait can still find
 // a replacement if the node drops this one before the wait first reads it.
 // Best effort: without them viem still detects most replacements by hash.
+// Retried, because right after the send a load-balanced RPC may answer from a
+// node that hasn't seen the transaction yet. The wallet has already reported
+// the hash (onSubmitted), so the retries don't hold up the pending state.
+const LOOKUP_RETRY_DELAYS_MS = [250, 500];
+
 async function replacementOf(
   hash: Hash,
 ): Promise<WaitForTransactionReceiptParameters["replacement"]> {
-  try {
-    const { from, nonce, to, input, value } = await publicClient.getTransaction({
-      hash,
-    });
-    return { from, nonce, to, input, value };
-  } catch (err) {
-    console.warn("Couldn't look up the sent transaction", hash, err);
-    return undefined;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const { from, nonce, to, input, value } = await publicClient.getTransaction({
+        hash,
+      });
+      return { from, nonce, to, input, value };
+    } catch (err) {
+      const delay = LOOKUP_RETRY_DELAYS_MS[attempt];
+      if (delay === undefined) {
+        // Not fatal, but a replacement the node drops early can now go
+        // unnoticed (the write then ends unconfirmed): worth an error.
+        console.error(
+          "Couldn't look up the sent transaction; waiting by hash only",
+          hash,
+          err,
+        );
+        return undefined;
+      }
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
   }
 }
 

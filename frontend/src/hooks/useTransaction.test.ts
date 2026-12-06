@@ -4,9 +4,11 @@ import {
   type Hash,
   type TransactionReceipt,
 } from 'viem';
+import { StrictMode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { findTransactionReceipt } from '../blockchain/contractFunctions';
 import { UserFacingError } from '../blockchain/errors';
+import { getPendingWrite, pendingWriteCount } from '../blockchain/pendingWrites';
 import {
   ReceiptUnavailableError,
   ResultUnreadableError,
@@ -764,19 +766,84 @@ describe('useTransaction', () => {
       expect(result.current.canRun).toBe(true);
     });
 
-    it('keeps a settled outcome across a remount until reset() or a new run', async () => {
+    // A card that unmounts takes its settled outcome with it, so switching
+    // accounts away and back doesn't show an old "confirmed" or "failed".
+    // Deferred a microtask: StrictMode's unmount-and-remount keeps it.
+    it('drops a settled outcome when its card unmounts', async () => {
       const first = renderHook(() => useTransaction<string>(A));
       await act(async () => {
         await first.result.current.run(async () => 'done');
       });
       first.unmount();
+      await act(async () => {});
 
       const { result } = renderHook(() => useTransaction<string>(A));
-      expect(result.current.status).toEqual({ phase: 'confirmed', result: 'done' });
-
-      act(() => result.current.reset());
       expect(result.current.status).toEqual({ phase: 'idle' });
+      expect(getPendingWrite(A)).toBeUndefined();
     });
+
+    it('shows an outcome that settled while no card was mounted, once', async () => {
+      const first = renderHook(() => useTransaction<string>(A));
+      const action = deferred<string>();
+      act(() => {
+        void first.result.current.run(() => action.promise);
+      });
+      first.unmount();
+      await act(async () => {
+        action.resolve('done');
+      });
+      await act(async () => {});
+
+      const second = renderHook(() => useTransaction<string>(A), {
+        wrapper: StrictMode,
+      });
+      await act(async () => {});
+      expect(second.result.current.status).toEqual({ phase: 'confirmed', result: 'done' });
+
+      second.unmount();
+      await act(async () => {});
+      expect(getPendingWrite(A)).toBeUndefined();
+    });
+
+    it('keeps an unconfirmed write when its card unmounts', async () => {
+      const { unmount } = await renderUnconfirmed(undefined, A);
+      unmount();
+      await act(async () => {});
+      expect(getPendingWrite(A)?.unconfirmed?.hash).toBe(HASH);
+    });
+
+    it("Check again after a remount uses the current card's callbacks", async () => {
+      const { unmount } = await renderUnconfirmed(() => 'old card', A);
+      unmount();
+      const { result } = renderHook(() => useTransaction<string>(A));
+      vi.mocked(findTransactionReceipt).mockResolvedValue(minedReceipt('success'));
+      const onSettled = vi.fn(async () => {});
+
+      await act(async () => {
+        await result.current.checkAgain({ onSettled, fromReceipt: () => 'new card' });
+      });
+      expect(onSettled).toHaveBeenCalledOnce();
+      expect(result.current.status).toEqual({
+        phase: 'confirmed',
+        hash: HASH,
+        result: 'new card',
+      });
+    });
+  });
+
+  it('leaves nothing behind for an unkeyed write whose card is gone', async () => {
+    const first = renderHook(() => useTransaction<string>());
+    const action = deferred<string>();
+    act(() => {
+      void first.result.current.run(() => action.promise);
+    });
+    expect(pendingWriteCount()).toBe(1);
+    first.unmount();
+    await act(async () => {
+      action.resolve('done');
+    });
+    await act(async () => {});
+    expect(pendingWriteCount()).toBe(0);
   });
 
   it("doesn't refresh after an unconfirmed write, so Check again isn't blocked by it", async () => {

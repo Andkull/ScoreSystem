@@ -132,7 +132,7 @@ describe('AdminComponent', () => {
       50n,
       expect.any(Function),
     );
-    expect(onGiven).toHaveBeenCalledOnce();
+    expect(onGiven).toHaveBeenCalledExactlyOnceWith({ also: [MEMBER] });
     expect(
       await screen.findByText(/Gave 50 points to/),
     ).toBeInTheDocument();

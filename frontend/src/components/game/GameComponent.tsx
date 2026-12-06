@@ -129,7 +129,11 @@ export function GameComponent({
       )}
       <TxStatus
         state={playTx.status}
-        onCheckAgain={playTx.checkAgain}
+        // This card's callbacks, not the ones stored by the card that sent it
+        // (it may have remounted).
+        onCheckAgain={() =>
+          void playTx.checkAgain({ onSettled: onPlayed, fromReceipt: readGameResult })
+        }
         checking={playTx.checking}
         pausedHintId={playTx.pausedHintId}
         success={

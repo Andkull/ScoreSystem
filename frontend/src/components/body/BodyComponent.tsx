@@ -259,7 +259,7 @@ export function BodyComponent({ address }: BodyProps) {
 
           <TxStatus
             state={registerTx.status}
-            onCheckAgain={registerTx.checkAgain}
+            onCheckAgain={() => void registerTx.checkAgain({ onSettled: () => refresh() })}
             checking={registerTx.checking}
             pausedHintId={registerTx.pausedHintId}
             success="You're registered. Pick a number to play."

@@ -81,7 +81,7 @@ describe('TransferComponent transaction lifecycle', () => {
       5n,
       expect.any(Function),
     );
-    expect(onTransferred).toHaveBeenCalledOnce();
+    expect(onTransferred).toHaveBeenCalledExactlyOnceWith({ also: [MEMBER] });
     // The form is cleared after a confirmed transfer.
     expect(screen.getByLabelText('Amount')).toHaveValue(null);
   });
@@ -170,5 +170,31 @@ describe('TransferComponent transaction lifecycle', () => {
     expect(screen.getByText(/couldn't confirm the transaction yet/)).toBeInTheDocument();
     expect(screen.getByText(TX_HASH)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Check again' })).toBeInTheDocument();
+  });
+
+  it("Check again after a remount refreshes through the current card, not the old one", async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(transferPoints).mockImplementation(async (_from, _to, _amount, onSubmitted) => {
+      onSubmitted?.(TX_HASH);
+      throw new ReceiptUnavailableError(TX_HASH, new Error('timeout'));
+    });
+    const first = renderTransfer();
+    await first.user.type(screen.getByLabelText('Amount'), '5');
+    await first.user.click(sendButton());
+    expect(await screen.findByText(/couldn't confirm the transaction yet/)).toBeInTheDocument();
+
+    cleanup();
+    const second = renderTransfer();
+    vi.mocked(findTransactionReceipt).mockResolvedValue({
+      status: 'success',
+    } as TransactionReceipt);
+    await second.user.click(screen.getByRole('button', { name: 'Check again' }));
+
+    // The result still comes from the sent transfer's details.
+    expect(
+      await screen.findByText('Sent 5 points to 0x3C44...93BC.'),
+    ).toBeInTheDocument();
+    expect(second.onTransferred).toHaveBeenCalledOnce();
+    expect(first.onTransferred).not.toHaveBeenCalled();
   });
 });

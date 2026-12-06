@@ -1,6 +1,7 @@
 import {
   encodeAbiParameters,
   encodeEventTopics,
+  formatTransactionRequest,
   TransactionReceiptNotFoundError,
   WaitForTransactionReceiptTimeoutError,
   type Address,
@@ -9,7 +10,8 @@ import {
   type ReplacementReturnType,
   type TransactionReceipt,
 } from 'viem';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { parseAccount } from 'viem/accounts';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   findTransactionReceipt,
   playGame,
@@ -121,17 +123,80 @@ describe('contract writes', () => {
     );
   });
 
-  it("still waits by hash when the sent transaction can't be looked up", async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const mined = receipt();
-    vi.mocked(publicClient.getTransaction).mockRejectedValue(new Error('not found'));
-    vi.mocked(publicClient.waitForTransactionReceipt).mockResolvedValue(mined);
-    const onSubmitted = vi.fn();
+  describe('looking up the sent transaction', () => {
+    // The retries back off with timers; only those are faked.
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout'] });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
 
-    await expect(registerPlayer(ACCOUNT, onSubmitted)).resolves.toBe(mined);
-    expect(onSubmitted).toHaveBeenCalledExactlyOnceWith(HASH);
-    const [args] = vi.mocked(publicClient.waitForTransactionReceipt).mock.calls[0]!;
-    expect(args).not.toHaveProperty('replacement');
+    it('retries a lookup the node answers before it has the transaction', async () => {
+      vi.mocked(publicClient.getTransaction)
+        .mockRejectedValueOnce(new Error('not found'))
+        .mockResolvedValueOnce(SENT as never);
+      vi.mocked(publicClient.waitForTransactionReceipt).mockResolvedValue(receipt());
+
+      const sent = registerPlayer(ACCOUNT);
+      await vi.runAllTimersAsync();
+      await sent;
+      expect(publicClient.getTransaction).toHaveBeenCalledTimes(2);
+      expect(publicClient.waitForTransactionReceipt).toHaveBeenCalledWith(
+        expect.objectContaining({ replacement: expect.objectContaining({ nonce: 7 }) }),
+      );
+    });
+
+    it("still waits by hash when the sent transaction can't be looked up, and says so", async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const mined = receipt();
+      vi.mocked(publicClient.getTransaction).mockRejectedValue(new Error('not found'));
+      vi.mocked(publicClient.waitForTransactionReceipt).mockResolvedValue(mined);
+      const onSubmitted = vi.fn();
+
+      const sent = registerPlayer(ACCOUNT, onSubmitted);
+      await vi.runAllTimersAsync();
+      await expect(sent).resolves.toBe(mined);
+      expect(publicClient.getTransaction).toHaveBeenCalledTimes(3);
+      expect(onSubmitted).toHaveBeenCalledExactlyOnceWith(HASH);
+      const [args] = vi.mocked(publicClient.waitForTransactionReceipt).mock.calls[0]!;
+      expect(args).not.toHaveProperty('replacement');
+      expect(error).toHaveBeenCalledWith(
+        expect.stringContaining("Couldn't look up the sent transaction"),
+        HASH,
+        expect.any(Error),
+      );
+    });
+  });
+
+  // viem sends eth_sendTransaction with `from` taken from request.account
+  // (formatTransactionRequest), so pinning the account in the simulated
+  // request is what keeps the wallet from sending as another account.
+  it('hands the wallet a request pinned to the account on screen', async () => {
+    vi.mocked(publicClient.simulateContract).mockImplementation(
+      async ({ account }) => ({ request: { account } }) as never,
+    );
+    const getAddresses = vi
+      .fn()
+      .mockResolvedValueOnce([ACCOUNT])
+      // The wallet switches after the check: nothing re-reads it before sending.
+      .mockResolvedValue([OTHER]);
+    const writeContract = vi.fn(async () => HASH);
+    vi.mocked(getWalletClient).mockReturnValue({ getAddresses, writeContract } as never);
+    vi.mocked(publicClient.waitForTransactionReceipt).mockResolvedValue(receipt());
+
+    await registerPlayer(ACCOUNT);
+    expect(getAddresses).toHaveBeenCalledOnce();
+    expect(writeContract).toHaveBeenCalledWith(
+      expect.objectContaining({ account: ACCOUNT }),
+    );
+  });
+
+  it('relies on viem turning the pinned account into the sent `from`', () => {
+    const request = formatTransactionRequest({
+      account: parseAccount(ACCOUNT),
+    } as never);
+    expect(request.from).toBe(ACCOUNT);
   });
 
   it('reports the hash once sent, then returns the receipt', async () => {
