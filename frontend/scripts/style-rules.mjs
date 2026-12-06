@@ -4,10 +4,14 @@
 //   (b) a var(--x) that tokens.css doesn't define, or a custom property
 //       defined anywhere else
 //   (c) a token that no other stylesheet uses, directly or through a token
-//       built from it
+//       built from it (a var() written in a component does not count)
 //   (d) a class in a selector that no component names
 //   (e) a stylesheet that styles/index.css doesn't import, or a stylesheet
 //       import anywhere but App.tsx -> styles/index.css
+//
+// Where it can't be sure, (d) leans towards a class being in use only for
+// one-word strings; anything else it can't read is reported, so a miss is
+// seen rather than silent.
 //
 // Files are { file, text }, with `file` relative to frontend/ and written
 // with forward slashes. A problem is { file, line, message }.
@@ -19,11 +23,13 @@ export const TOKENS = 'src/styles/tokens.css';
 export const ENTRY = 'src/styles/index.css';
 // The one module that may import a stylesheet, and only ENTRY.
 export const CSS_IMPORTER = 'src/App.tsx';
+const ENTRY_IMPORT = `import './${posix.relative(posix.dirname(CSS_IMPORTER), ENTRY)}'`;
 // Raw values are allowed here: the tokens themselves, and @font-face.
 const RAW_VALUES_ALLOWED = new Set([TOKENS, 'src/styles/fonts.css']);
 
 // Every CSS named colour. `transparent` and `currentColor` are keywords,
-// not colours to tokenise, and stay allowed.
+// not colours to tokenise, and stay allowed. A name followed by "(" is a
+// function (tan() is trigonometry).
 const NAMED_COLOUR_LIST =
   'aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood ' +
   'cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray ' +
@@ -48,7 +54,7 @@ const COLOURS = [
   ],
   [
     'named colour',
-    new RegExp(`(?<![\\w-])(?:${NAMED_COLOUR_LIST.replaceAll(' ', '|')})(?![\\w-])`, 'gi'),
+    new RegExp(`(?<![\\w-])(?:${NAMED_COLOUR_LIST.replaceAll(' ', '|')})(?![\\w(-])`, 'gi'),
     (match) => match[0],
   ],
 ];
@@ -59,7 +65,7 @@ const STRING = /"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'/g;
 // opener inside a string or a URL is not a comment.
 const STRING_URL_OR_COMMENT = /"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|url\([^)\r\n]*\)|\/\*[\s\S]*?\*\//gi;
 const DEFINITION = /(?<![\w-])(--[\w-]+)\s*:\s*([^;{}]*)/g;
-const VAR_USE = /var\(\s*(--[\w-]+)/g;
+const VAR_USE = /var\(\s*(--[\w-]+)/gi;
 
 // Blanks out everything `pattern` matches but keeps the line breaks, so
 // offsets and line numbers still point into the original file.
@@ -84,7 +90,9 @@ function isTestFile(file) {
 }
 
 function parse({ file, text }) {
-  const kind = file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  // .ts stays TS (there, <T>x is a cast); .tsx and every JavaScript flavour
+  // may hold JSX.
+  const kind = /\.[cm]?ts$/.test(file) ? ts.ScriptKind.TS : file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.JSX;
   return ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind);
 }
 
@@ -97,43 +105,65 @@ function isTextNode(node) {
   );
 }
 
-// The class names the components can produce: every word of a string or
-// template chunk inside a `className` attribute, plus any literal elsewhere
-// that is one word on its own, since `className` expressions read those
-// through variables (`statusPill ${status.tone}`). Sentences, JSX text and
-// comments never count.
+// The class names the components can produce.
+//   names: every word of a string or template chunk inside a `className`
+//     (the JSX attribute, or a `className:` property), the keys of objects
+//     in there (`clsx({ open: isOpen })`), plus any literal elsewhere that
+//     is one word on its own, since `className` expressions read those
+//     through variables (`statusPill ${status.tone}`).
+//   prefixes: the fixed start of a name that is built in place
+//     (`card-${size}` keeps every .card-… class).
+// Sentences, JSX text and comments never count.
 function classNamesIn(sourceFiles) {
   const names = new Set();
+  const prefixes = new Set();
   const visit = (node, inClassName) => {
     if (isTextNode(node)) {
       const words = node.text.split(/\s+/).filter(Boolean);
       if (inClassName || words.length === 1) words.forEach((word) => names.add(word));
+      const runsIntoSubstitution =
+        node.kind === ts.SyntaxKind.TemplateHead || node.kind === ts.SyntaxKind.TemplateMiddle;
+      if (inClassName && runsIntoSubstitution && words.length > 0 && !/\s$/.test(node.text)) {
+        prefixes.add(words.at(-1));
+      }
       return;
     }
-    const entersClassName = ts.isJsxAttribute(node) && node.name.getText() === 'className';
+    const isProperty = ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node);
+    if (inClassName && isProperty && ts.isIdentifier(node.name)) names.add(node.name.text);
+    const entersClassName =
+      (ts.isJsxAttribute(node) || ts.isPropertyAssignment(node)) && node.name.getText() === 'className';
     ts.forEachChild(node, (child) => visit(child, inClassName || entersClassName));
   };
   sourceFiles.forEach((sourceFile) => visit(sourceFile, false));
-  return names;
+  return { has: (name) => names.has(name) || [...prefixes].some((prefix) => name.startsWith(prefix)) };
 }
 
-// Every `import '….css'`, `import x from '….css?inline'`, `import('….css')`
-// and `require('….css')`: [{ specifier, line }].
+// Everything in a module that pulls in a stylesheet:
+//   [{ specifier, line, how: 'imports' | 'globs', plain }]
+// `plain` marks a top-level `import '….css'`: the one form that always
+// loads the sheet. `import type`, a default import with `?inline`, an
+// `import()` that may never run, `require` and `import.meta.glob` are all
+// found, and none of them is plain.
 function cssImportsIn(sourceFile) {
   const found = [];
-  const note = (literal) => {
-    if (!/\.css(\?.*)?$/.test(literal.text)) return;
+  const note = (literal, how, plain = false) => {
+    if (!/\.css(\?.*)?$/.test(literal.text) && !(how === 'globs' && /css/i.test(literal.text))) return;
     const { line } = sourceFile.getLineAndCharacterOfPosition(literal.getStart(sourceFile));
-    found.push({ specifier: literal.text, line: line + 1 });
+    found.push({ specifier: literal.text, line: line + 1, how, plain });
   };
   const visit = (node) => {
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) {
-      if (ts.isStringLiteralLike(node.moduleSpecifier)) note(node.moduleSpecifier);
+      const plain = ts.isImportDeclaration(node) && !node.importClause && ts.isSourceFile(node.parent);
+      if (ts.isStringLiteralLike(node.moduleSpecifier)) note(node.moduleSpecifier, 'imports', plain);
     } else if (ts.isCallExpression(node)) {
       const callee = node.expression;
-      const loads = callee.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(callee) && callee.text === 'require');
       const [first] = node.arguments;
-      if (loads && first && ts.isStringLiteralLike(first)) note(first);
+      const loads = callee.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(callee) && callee.text === 'require');
+      if (loads && first && ts.isStringLiteralLike(first)) note(first, 'imports');
+      if (first && callee.getText(sourceFile).replace(/\s+/g, '') === 'import.meta.glob') {
+        const patterns = ts.isArrayLiteralExpression(first) ? first.elements : [first];
+        patterns.filter(ts.isStringLiteralLike).forEach((pattern) => note(pattern, 'globs'));
+      }
     }
     ts.forEachChild(node, visit);
   };
@@ -149,7 +179,7 @@ export function checkStyles({ sheets: rawSheets, sources }) {
   // An empty input means the caller looked in the wrong place: say so
   // rather than report a clean result for nothing.
   if (rawSheets.length === 0) report('src', 1, 'no stylesheets found under src/');
-  if (sources.length === 0) report('src', 1, 'no .ts or .tsx files found under src/');
+  if (sources.length === 0) report('src', 1, 'no source files found under src/');
   if (problems.length > 0) return sorted();
 
   const sheets = rawSheets.map(({ file, text }) => ({ file, css: withoutComments(text) }));
@@ -181,7 +211,7 @@ export function checkStyles({ sheets: rawSheets, sources }) {
 
     if (file === TOKENS) continue;
 
-    for (const match of css.matchAll(DEFINITION)) {
+    for (const match of blank(css, STRING).matchAll(DEFINITION)) {
       report(file, lineAt(css, match.index), `custom property ${match[1]} is defined outside ${TOKENS}`);
     }
 
@@ -198,7 +228,7 @@ export function checkStyles({ sheets: rawSheets, sources }) {
     // a property like white-space is not mistaken for one. Of a var() only
     // the token name is skipped: its fallback is a value like any other.
     for (const match of css.matchAll(/(?<![\w-])([\w-]+)\s*:\s*([^;{}]+)(?=[;}])/g)) {
-      const value = blank(blank(blank(match[2], STRING), /url\([^)\r\n]*\)/gi), /var\(\s*--[\w-]+/g);
+      const value = blank(blank(blank(match[2], STRING), /url\([^)\r\n]*\)/gi), /var\(\s*--[\w-]+/gi);
       const valueStart = match.index + match[0].length - match[2].length;
       const found = COLOURS.flatMap(([what, pattern, shown]) =>
         [...value.matchAll(pattern)].map((colour) => ({ index: colour.index, text: `${what} ${shown(colour)}` })),
@@ -259,8 +289,8 @@ export function checkStyles({ sheets: rawSheets, sources }) {
       report(file, 1, 'imported, but the file does not exist under src/');
       return;
     }
-    for (const match of sheet.css.matchAll(/@import\s+(?:url\(\s*)?['"]([^'"]+)['"]/g)) {
-      follow(posix.join(posix.dirname(file), match[1]));
+    for (const match of sheet.css.matchAll(/@import\s+(?:url\(\s*)?(?:['"]([^'"]+)['"]|([^'")\s;]+))/gi)) {
+      follow(posix.join(posix.dirname(file), match[1] ?? match[2]));
     }
   };
   follow(ENTRY);
@@ -271,11 +301,11 @@ export function checkStyles({ sheets: rawSheets, sources }) {
 
   let entryImported = false;
   for (const { file, tree } of sourceFiles) {
-    for (const { specifier, line } of cssImportsIn(tree)) {
-      if (file === CSS_IMPORTER && posix.join(posix.dirname(file), specifier) === ENTRY) {
+    for (const { specifier, line, how, plain } of cssImportsIn(tree)) {
+      if (plain && file === CSS_IMPORTER && posix.join(posix.dirname(file), specifier) === ENTRY) {
         entryImported = true;
       } else {
-        report(file, line, `imports ${specifier}: only ${CSS_IMPORTER} may import a stylesheet, and only ${ENTRY}`);
+        report(file, line, `${how} ${specifier}: only ${CSS_IMPORTER} may import a stylesheet, and only with: ${ENTRY_IMPORT}`);
       }
     }
   }

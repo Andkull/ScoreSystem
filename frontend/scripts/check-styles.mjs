@@ -19,7 +19,11 @@ function read(...extensions) {
     .map((path) => ({ file: relative(root, path).replaceAll('\\', '/'), text: readFileSync(path, 'utf8') }));
 }
 
-const project = { sheets: read('.css'), sources: read('.ts', '.tsx') };
+// Every script flavour: a stylesheet import in a stray .js file counts too.
+const project = {
+  sheets: read('.css'),
+  sources: read('.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'),
+};
 const problems = checkStyles(project);
 
 if (problems.length > 0) {
@@ -30,5 +34,5 @@ if (problems.length > 0) {
 
 const { stylesheets, tokens } = summary(project);
 console.log(
-  `check-styles: ${stylesheets} stylesheets OK (${tokens} tokens, all used; no raw colours or lengths; no unused classes; one stylesheet entry).`,
+  `check-styles: ${stylesheets} stylesheets OK (${tokens} tokens, all used; no raw colours or lengths in the stylesheets; no unused classes; one stylesheet entry).`,
 );

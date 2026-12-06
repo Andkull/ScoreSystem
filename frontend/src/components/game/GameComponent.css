@@ -63,8 +63,10 @@
 }
 
 /* A tile that can't be pressed is still a flap: the split stays, drawn in
-   the line colour. That includes the picked tile while its guess is sent. */
-.numberButtons button:disabled::after {
+   the line colour. Not on the picked tile: while its guess is sent it keeps
+   the board-coloured split, so the player's pick doesn't change under them
+   (and a grey line through the numeral on orange reads as crossed out). */
+.numberButtons button:disabled:not(.selected)::after {
     border-top-color: var(--color-line-strong);
 }
 

@@ -122,6 +122,8 @@
     margin-top: var(--space-1-5);
 }
 
+/* The space above a button comes from where it sits (see .formCard in
+   styles/shared.css): here, the profile card and its retry row. */
 .retryRow,
 .profileCard > .primaryButton {
     margin-top: var(--space-5);

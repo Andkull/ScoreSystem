@@ -134,8 +134,9 @@ button:disabled {
 
 /* ---------- Messages ---------- */
 
-/* Running copy in the body face never goes under --text-md: the face is
-   condensed, and smaller it stops being readable. */
+/* Words in the body face never go under --text-md: the face is condensed,
+   and smaller it stops being readable. Mono text inside them is one step
+   down, which looks the same size. */
 .txHint,
 .txError,
 .txWarning {

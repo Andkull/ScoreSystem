@@ -74,6 +74,11 @@ describe('checkStyles', () => {
       ]);
     });
 
+    it('does not take the tan() function for the colour tan', () => {
+      const found = messages(card('.card {\n  color: var(--color-ink);\n  padding: var(--space-2);\n  rotate: calc(tan(45deg) * 1turn);\n}\n'));
+      expect(found).toEqual([]);
+    });
+
     it('allows transparent, currentColor, token names and property names that contain a colour word', () => {
       const found = messages(
         card(
@@ -130,6 +135,21 @@ describe('checkStyles', () => {
     it('reports a var() that tokens.css does not define', () => {
       const found = messages(card('.card {\n  color: var(--color-ink);\n  padding: var(--space-2);\n  margin: var(--space-9);\n}\n'));
       expect(found).toEqual([`${CARD}:4 var(--space-9) is not defined in ${TOKENS}`]);
+    });
+
+    it('reads var() in any letter case', () => {
+      const found = messages(
+        card('.card {\n  color: VAR(--color-ink, #fff);\n  padding: Var(--space-2);\n  margin: VAR(--space-9);\n}\n'),
+      );
+      expect(found).toEqual([
+        `${CARD}:2 hex colour #fff: use a token from ${TOKENS}`,
+        `${CARD}:4 var(--space-9) is not defined in ${TOKENS}`,
+      ]);
+    });
+
+    it('does not take text in a string for a custom property', () => {
+      const found = messages(card('.card::before {\n  content: "--a: b";\n  color: var(--color-ink);\n  padding: var(--space-2);\n}\n'));
+      expect(found).toEqual([]);
     });
 
     it('reports a custom property defined outside tokens.css', () => {
@@ -198,6 +218,26 @@ describe('checkStyles', () => {
       ).toEqual([]);
     });
 
+    it('counts the keys of an object inside a className expression', () => {
+      expect(messages(app("export const App = ({ on }) => <div className={clsx('card', { title: on })} />;"))).toEqual([]);
+      expect(messages(app("export const App = ({ on }) => <div className={clsx('card', { 'title': on })} />;"))).toEqual([]);
+      expect(messages(app("const title = true;\nexport const App = () => <div className={clsx('card', { title })} />;"))).toEqual([]);
+    });
+
+    it('does not count the keys of an object anywhere else', () => {
+      expect(messages(app("const page = { title: 1 };\nexport const App = () => <div className='card'>{page.title}</div>;"))).toEqual(dead);
+    });
+
+    it('counts a className set through a spread object', () => {
+      expect(messages(app("export const App = () => <div {...{ className: 'card title' }} />;"))).toEqual([]);
+    });
+
+    it('counts classes that start with the fixed part of a built name', () => {
+      const built = card('.card {\n  color: var(--color-ink);\n  padding: var(--space-2);\n}\n.card-lg {\n  color: var(--color-ink);\n}\n.cardinal {\n  color: var(--color-ink);\n}\n');
+      const found = messages({ ...built, sources: { [APP]: "import './styles/index.css';\nexport const App = ({ size }) => <div className={`card card-${size}`} />;\n" } });
+      expect(found).toEqual([`${CARD}:8 class .cardinal is not used by any component`]);
+    });
+
     it('counts a one-word literal that a className expression can read from elsewhere', () => {
       expect(
         messages(app("const tone = { ok: 'title' };\nexport const App = () => <div className={`card ${tone.ok}`} />;")),
@@ -212,6 +252,10 @@ describe('checkStyles', () => {
         const found = messages({ ...withDead, sources: { [file]: "export const name = 'title';\n" } });
         expect(found, file).toEqual(dead);
       }
+    });
+
+    it('counts a class a .jsx component names', () => {
+      expect(messages({ ...withDead, sources: { 'src/Old.jsx': "export const Old = () => <p className='title'>it's old</p>;\n" } })).toEqual([]);
     });
 
     it('counts a class a .ts helper names', () => {
@@ -232,6 +276,13 @@ describe('checkStyles', () => {
       expect(found).toEqual(['src/styles/gone.css:1 imported, but the file does not exist under src/']);
     });
 
+    it('follows an @import url() without quotes', () => {
+      const found = messages({
+        sheets: { [ENTRY]: "@import url(./tokens.css);\n@import url( './fonts.css' );\n@import url(../components/Card.css);\n" },
+      });
+      expect(found).toEqual([]);
+    });
+
     it('reports a missing index.css import in App.tsx', () => {
       const found = messages({ sources: { [APP]: "export const App = () => <div className='card' />;\n" } });
       expect(found).toEqual([`${APP}:1 does not import ${ENTRY}, so no stylesheet loads`]);
@@ -240,9 +291,35 @@ describe('checkStyles', () => {
     it('reports App.tsx importing another stylesheet instead', () => {
       const found = messages({ sources: { [APP]: "import './components/Card.css';\nexport const App = () => <div className='card' />;\n" } });
       expect(found).toEqual([
-        `${APP}:1 imports ./components/Card.css: only ${APP} may import a stylesheet, and only ${ENTRY}`,
+        `${APP}:1 imports ./components/Card.css: only ${APP} may import a stylesheet, and only with: import './styles/index.css'`,
         `${APP}:1 does not import ${ENTRY}, so no stylesheet loads`,
       ]);
+    });
+
+    it('does not accept an index.css import that loads nothing', () => {
+      const missing = `${APP}:1 does not import ${ENTRY}, so no stylesheet loads`;
+      const only = `only ${APP} may import a stylesheet, and only with: import './styles/index.css'`;
+      const app = (body) => messages({ sources: { [APP]: `${body}\nexport const App = () => <div className='card' />;\n` } });
+      expect(app("import type Styles from './styles/index.css';")).toEqual([`${APP}:1 imports ./styles/index.css: ${only}`, missing]);
+      expect(app("const load = () => import('./styles/index.css');")).toEqual([`${APP}:1 imports ./styles/index.css: ${only}`, missing]);
+      expect(app("import styles from './styles/index.css?inline';")).toEqual([`${APP}:1 imports ./styles/index.css?inline: ${only}`, missing]);
+    });
+
+    it('reports a glob import that names stylesheets', () => {
+      const found = messages({
+        sources: {
+          'src/all.ts': "export const sheets = import.meta.glob('./**/*.css', { eager: true });\nexport const more = import.meta.glob(['./a/*.ts', './b/*.css']);\nexport const fine = import.meta.glob('./**/*.ts');\n",
+        },
+      });
+      expect(found).toEqual([
+        `src/all.ts:1 globs ./**/*.css: only ${APP} may import a stylesheet, and only with: import './styles/index.css'`,
+        `src/all.ts:2 globs ./b/*.css: only ${APP} may import a stylesheet, and only with: import './styles/index.css'`,
+      ]);
+    });
+
+    it('reports a stylesheet import in a .js or .jsx file', () => {
+      const found = messages({ sources: { 'src/legacy.js': "import './components/Card.css';\n", 'src/Old.jsx': "import './components/Card.css';\nexport const Old = () => <p>it's old</p>;\n" } });
+      expect(found.map((line) => line.split(' ')[0])).toEqual(['src/legacy.js:1', 'src/Old.jsx:1']);
     });
 
     it('reports a stylesheet import anywhere else, dynamic ones included', () => {
@@ -253,8 +330,8 @@ describe('checkStyles', () => {
         },
       });
       expect(found).toEqual([
-        `src/components/Card.tsx:1 imports ./Card.css: only ${APP} may import a stylesheet, and only ${ENTRY}`,
-        `src/lazy.ts:1 imports ./components/Card.css?inline: only ${APP} may import a stylesheet, and only ${ENTRY}`,
+        `src/components/Card.tsx:1 imports ./Card.css: only ${APP} may import a stylesheet, and only with: import './styles/index.css'`,
+        `src/lazy.ts:1 imports ./components/Card.css?inline: only ${APP} may import a stylesheet, and only with: import './styles/index.css'`,
       ]);
     });
   });
@@ -262,6 +339,6 @@ describe('checkStyles', () => {
   it('reports an empty project instead of passing it', () => {
     expect(checkStyles({ sheets: [], sources: [] }).map(({ message }) => message)).toContain('no stylesheets found under src/');
     const noSources = checkStyles({ ...project(), sources: [] }).map(({ message }) => message);
-    expect(noSources).toContain('no .ts or .tsx files found under src/');
+    expect(noSources).toContain('no source files found under src/');
   });
 });
