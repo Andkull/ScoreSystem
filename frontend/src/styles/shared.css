@@ -1,0 +1,260 @@
+/* ---------- Cards ---------- */
+
+/* Flat printed card: an edge, no lift. */
+.card {
+    padding: var(--space-6);
+    border: var(--line-thin) solid var(--color-line);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+    box-shadow: var(--elevation-none);
+}
+
+.card h2 {
+    margin-top: var(--space-0-5);
+    font-size: var(--text-xl);
+}
+
+.description {
+    margin-top: var(--space-4);
+    color: var(--color-ink-muted);
+    font-size: var(--text-md);
+    line-height: var(--leading-body);
+}
+
+.badge {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1-5);
+    padding: var(--space-1-5) var(--space-2-5);
+    border-radius: var(--radius-sm);
+    background: var(--color-sunken);
+    color: var(--color-ink-muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-label);
+    font-weight: var(--weight-mono);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+/* The one badge in the signature colour: the game is ready to play. */
+.badge.ready {
+    background: var(--color-brand);
+    color: var(--color-on-brand);
+}
+
+.badge.admin {
+    background: var(--color-ink);
+    color: var(--color-surface);
+}
+
+/* ---------- Buttons ---------- */
+
+.primaryButton,
+.secondaryButton,
+.walletButton {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    min-height: var(--size-control);
+    padding: var(--space-2) var(--space-5);
+    border-radius: var(--radius-md);
+    font-family: var(--font-display);
+    font-size: var(--text-md);
+    font-weight: var(--weight-strong);
+    line-height: var(--leading-tight);
+    letter-spacing: var(--tracking-display);
+    text-transform: uppercase;
+    transition:
+        background-color var(--duration-fast) var(--ease-out),
+        border-color var(--duration-fast) var(--ease-out),
+        color var(--duration-fast) var(--ease-out);
+}
+
+.primaryButton {
+    border: none;
+    background: var(--color-brand);
+    color: var(--color-on-brand);
+}
+
+.secondaryButton,
+.walletButton {
+    border: var(--line-thin) solid var(--color-ink);
+    background: var(--color-surface);
+    color: var(--color-ink);
+}
+
+.primaryButton:hover:not(:disabled):not([aria-disabled='true']),
+.primaryButton:active:not(:disabled):not([aria-disabled='true']),
+.secondaryButton:hover:not(:disabled):not([aria-disabled='true']),
+.secondaryButton:active:not(:disabled):not([aria-disabled='true']),
+.walletButton:hover:not(:disabled):not([aria-disabled='true']),
+.walletButton:active:not(:disabled):not([aria-disabled='true']) {
+    border-color: var(--color-ink);
+    background: var(--color-ink);
+    color: var(--color-surface);
+}
+
+/* Unavailable or busy: a sunken slab. A secondary button keeps its edge. */
+.primaryButton:disabled,
+.primaryButton[aria-disabled='true'],
+.secondaryButton:disabled,
+.secondaryButton[aria-disabled='true'],
+.walletButton:disabled,
+.walletButton[aria-disabled='true'] {
+    background: var(--color-sunken);
+    color: var(--color-ink-muted);
+}
+
+.fullWidth {
+    width: 100%;
+}
+
+button:disabled {
+    cursor: not-allowed;
+}
+
+.spinner {
+    width: var(--space-3-5);
+    height: var(--space-3-5);
+    flex-shrink: 0;
+    border: var(--line-thick) solid currentColor;
+    border-top-color: transparent;
+    border-radius: var(--radius-pill);
+    animation: spin var(--duration-slow) linear infinite;
+}
+
+@keyframes spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+/* ---------- Messages ---------- */
+
+/* Words in the body face never go under --text-md: the face is condensed,
+   and smaller it stops being readable. Mono text inside them is one step
+   down, which looks the same size. */
+.txHint,
+.txError,
+.txWarning {
+    margin-top: var(--space-3-5);
+    font-size: var(--text-md);
+    line-height: var(--leading-body);
+}
+
+/* Machine text inside a message: a host, a hash. */
+.txHint code,
+.txError code,
+.txWarning code {
+    font-size: var(--text-sm);
+}
+
+.txWarning {
+    color: var(--color-warning);
+    overflow-wrap: anywhere;
+}
+
+.visuallyHidden {
+    position: absolute;
+    width: var(--line-thin);
+    height: var(--line-thin);
+    margin: calc(var(--line-thin) * -1);
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+}
+
+/* Hints tell the user what to do next, so they need body-text contrast:
+   --color-ink-muted is 8.2:1 on a card and 7.0:1 on the page. */
+.txHint {
+    color: var(--color-ink-muted);
+}
+
+.txError {
+    color: var(--color-danger);
+    overflow-wrap: anywhere;
+}
+
+.fieldOk {
+    color: var(--color-success);
+    font-size: var(--text-md);
+}
+
+/* Busy but still focusable (Retry, Check again, a card's send button while
+   its write is in flight): in progress, not unavailable like :disabled */
+button[aria-disabled='true'] {
+    cursor: progress;
+}
+
+/* Sending paused while a write is unconfirmed, or on the wrong network:
+   nothing is running, so it reads as unavailable (the button names the
+   paused hint last, or the wrong-network hint; useTransaction, writeGate) */
+button[aria-disabled='true'][aria-describedby$='-paused'],
+button[aria-disabled='true'][aria-describedby~='wrong-network-hint'] {
+    cursor: not-allowed;
+}
+
+/* ---------- Forms ---------- */
+
+.formCard label {
+    display: block;
+    margin-top: var(--space-5);
+    margin-bottom: var(--space-2);
+    color: var(--color-ink-muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-label);
+    font-weight: var(--weight-mono);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+}
+
+/* Addresses and amounts are set in the mono face. */
+.formCard input {
+    width: 100%;
+    height: var(--size-control);
+    padding: 0 var(--space-3-5);
+    border: var(--line-thin) solid var(--color-line-strong);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+    color: var(--color-ink);
+    font-family: var(--font-mono);
+    /* Not smaller: under 16px, iOS zooms the page on focus. */
+    font-size: var(--text-md);
+    font-weight: var(--weight-mono);
+}
+
+.formCard input::placeholder {
+    color: var(--color-ink-subtle);
+    opacity: 1;
+}
+
+.formCard input:disabled {
+    cursor: not-allowed;
+    background: var(--color-sunken);
+    color: var(--color-ink-muted);
+}
+
+.formCard input:disabled::placeholder {
+    color: var(--color-ink-muted);
+}
+
+.formCard .fieldMessage {
+    margin-top: var(--space-2);
+}
+
+/* The space above a button belongs to the place it sits in, not to the
+   button: here, the form. */
+.formCard > .primaryButton {
+    margin-top: var(--space-5);
+}
+
+@media (max-width: 520px) {
+    .card {
+        padding: var(--space-5);
+    }
+}

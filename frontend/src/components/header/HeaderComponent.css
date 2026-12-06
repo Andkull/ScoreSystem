@@ -1,0 +1,187 @@
+/* Imported from styles/index.css, which fixes the cascade order. Do not import from TSX. */
+
+/* ---------- Header ---------- */
+
+.header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    border-bottom: var(--line-thick) solid var(--color-ink);
+    background: var(--color-page);
+}
+
+.headerInner {
+    max-width: var(--width-page);
+    height: var(--size-header);
+    margin: 0 auto;
+    padding: 0 var(--space-6);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-5);
+}
+
+.logo {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+}
+
+.logoMark {
+    width: var(--size-control-sm);
+    height: var(--size-control-sm);
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    border-radius: var(--radius-sm);
+    background: var(--color-brand);
+    color: var(--color-on-brand);
+    font-family: var(--font-display);
+    font-size: var(--text-xl);
+    font-weight: var(--weight-display);
+    line-height: var(--leading-flat);
+}
+
+.logoTitle {
+    display: block;
+    font-family: var(--font-display);
+    font-size: var(--text-xl);
+    font-weight: var(--weight-display);
+    line-height: var(--leading-flat);
+    letter-spacing: var(--tracking-display);
+    text-transform: uppercase;
+}
+
+.logoSubtitle {
+    display: block;
+    margin-top: var(--space-0-5);
+    color: var(--color-ink-subtle);
+    font-family: var(--font-mono);
+    font-size: var(--text-label);
+    font-weight: var(--weight-mono);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+}
+
+/* A secondary button: its skin is in styles/shared.css. */
+.walletButton {
+    white-space: nowrap;
+}
+
+.walletButton.connected {
+    padding-left: var(--space-2);
+    padding-right: var(--space-3-5);
+}
+
+.walletButton.noWallet {
+    border-color: var(--color-line-strong);
+    color: var(--color-ink-muted);
+}
+
+/* Connect outcome under the wallet button, aligned with it */
+.headerNotice {
+    max-width: var(--width-page);
+    margin: 0 auto;
+    padding: 0 var(--space-6) var(--space-3);
+    text-align: right;
+}
+
+.headerNotice .txHint,
+.headerNotice .txError {
+    margin-top: 0;
+}
+
+.walletAddress {
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-mono);
+    font-variant-numeric: tabular-nums;
+    text-transform: none;
+}
+
+.headerActions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2-5);
+    min-width: 0;
+}
+
+/* The wallet's network, always in words; the dot only repeats it */
+.networkPill {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--size-control-sm);
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-sm);
+    background: var(--color-sunken);
+    color: var(--color-ink-muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-label);
+    font-weight: var(--weight-mono);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.networkDot {
+    width: var(--size-dot);
+    height: var(--size-dot);
+    flex-shrink: 0;
+    border-radius: var(--radius-pill);
+    background: currentColor;
+}
+
+/* Green only once the wallet confirms the app's chain */
+.networkPill.ok {
+    background: var(--color-success-soft);
+    color: var(--color-success);
+}
+
+.networkPill.wrong {
+    background: var(--color-danger-soft);
+    color: var(--color-danger);
+}
+
+.networkPill:focus {
+    outline: none;
+}
+
+/* The network label takes focus after a successful network switch */
+.networkPill:focus-visible {
+    outline: var(--focus-width) solid var(--color-focus);
+    outline-offset: var(--focus-offset);
+}
+
+@media (max-width: 520px) {
+    .networkPillSuffix {
+        display: none;
+    }
+
+    .headerInner {
+        padding: 0 var(--space-4);
+    }
+
+    .logoSubtitle {
+        display: none;
+    }
+}
+
+/* Narrow screens: the network stays visible, on its own row if need be.
+   After the 520px block, so its padding shorthand doesn't undo this. */
+@media (max-width: 560px) {
+    .headerInner {
+        height: auto;
+        min-height: var(--size-header);
+        padding-top: var(--space-2-5);
+        padding-bottom: var(--space-2-5);
+        flex-wrap: wrap;
+        gap: var(--space-2-5);
+    }
+
+    .headerActions {
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        margin-left: auto;
+    }
+}

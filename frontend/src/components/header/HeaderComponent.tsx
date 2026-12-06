@@ -28,7 +28,7 @@ function networkLabel(network: NetworkState | undefined) {
   if (chainId === undefined) {
     return network?.chainUnknown ? 'Network: unknown' : `Network: ${chainConfig.chain.name}`;
   }
-  // The suffix is hidden on narrow screens (App.css), where the banner below
+  // The suffix is hidden on narrow screens (HeaderComponent.css), where the banner below
   // says it in full; the pill would otherwise wrap the header onto more rows.
   return network?.wrongChain ? (
     <>

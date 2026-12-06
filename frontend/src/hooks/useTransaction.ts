@@ -298,7 +298,7 @@ export function useTransaction<T = unknown>(key?: string) {
 
   const canRun = lock === "idle" && !unconfirmed && !gate.blocked;
   // For the send button's aria-describedby: why it is disabled. The paused
-  // hint goes last: App.css styles a paused button by that id suffix.
+  // hint goes last: styles/shared.css styles a paused button by that id suffix.
   const sendDescription =
     [gate.blocked ? gate.reasonId : undefined, unconfirmed ? pausedHintId : undefined]
       .filter(Boolean)

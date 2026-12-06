@@ -1,0 +1,11 @@
+/* Imported from styles/index.css, which fixes the cascade order. Do not import from TSX. */
+
+.transferCard {
+    grid-column: 1;
+}
+
+@media (max-width: 860px) {
+    .transferCard {
+        grid-column: auto;
+    }
+}

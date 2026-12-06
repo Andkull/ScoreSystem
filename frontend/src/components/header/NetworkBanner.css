@@ -1,0 +1,58 @@
+/* Imported from styles/index.css, which fixes the cascade order. Do not import from TSX. */
+
+/* Wrong network: inside the sticky header so it stays in view */
+.networkBanner {
+    border-top: var(--line-thin) solid var(--color-danger);
+    background: var(--color-danger-soft);
+    color: var(--color-ink);
+}
+
+.networkBannerInner {
+    max-width: var(--width-page);
+    margin: 0 auto;
+    padding: var(--space-3) var(--space-6);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2-5) var(--space-6);
+}
+
+.networkBanner h2 {
+    color: var(--color-danger);
+    font-size: var(--text-md);
+}
+
+.networkBanner p {
+    margin-top: var(--space-0-5);
+    color: var(--color-ink);
+    font-size: var(--text-md);
+    line-height: var(--leading-snug);
+    max-width: var(--width-copy);
+}
+
+.networkBannerNotice {
+    max-width: var(--width-page);
+    margin: 0 auto;
+    padding: 0 var(--space-6) var(--space-3);
+}
+
+.networkBannerNotice .txHint,
+.networkBannerNotice .txError {
+    margin-top: 0;
+}
+
+@media (max-width: 520px) {
+    .networkBannerInner {
+        padding: var(--space-3) var(--space-4);
+    }
+
+    .networkBannerNotice {
+        padding: 0 var(--space-4) var(--space-3);
+    }
+
+    /* Optional copy: keeps the banner short on a phone */
+    .networkBannerAside {
+        display: none;
+    }
+}

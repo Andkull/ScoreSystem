@@ -1,0 +1,33 @@
+/* Imported from styles/index.css, which fixes the cascade order. Do not import from TSX. */
+
+/* ---------- 3D scene slot (placeholder until the board in #39) ---------- */
+
+/* A fixed height, so nothing moves when the scene replaces the still. */
+.sceneSlot {
+    width: min(100%, var(--width-scene));
+    height: var(--size-scene-slot);
+    margin: 0 auto;
+    /* The row never widens the page on a narrow phone. */
+    overflow: hidden;
+    pointer-events: none;
+}
+
+.sceneCanvas {
+    height: 100%;
+}
+
+.sceneStill {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    height: 100%;
+}
+
+.sceneStillTile {
+    /* Shrinks to fit a narrow viewport rather than spilling out. */
+    flex: 0 1 var(--size-scene-tile-width);
+    height: var(--size-scene-tile-height);
+    border-radius: var(--radius-sm);
+    background: var(--color-board-tile);
+}

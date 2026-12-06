@@ -1,0 +1,43 @@
+/* Imported from styles/index.css, which fixes the cascade order. Do not import from TSX. */
+
+.cardHeader {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-4);
+}
+
+.cardTitle {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-width: 0;
+}
+
+/* Neutral everywhere; only the game card's is in the signature colour
+   (GameComponent.css). */
+.cardIcon {
+    width: var(--size-icon-box);
+    height: var(--size-icon-box);
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    border-radius: var(--radius-md);
+    background: var(--color-page);
+    color: var(--color-ink);
+}
+
+.cardLabel {
+    color: var(--color-ink-muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-label);
+    font-weight: var(--weight-mono);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+}
+
+@media (max-width: 520px) {
+    .cardHeader {
+        flex-wrap: wrap;
+    }
+}

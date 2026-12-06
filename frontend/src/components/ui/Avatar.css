@@ -1,0 +1,8 @@
+/* Imported from styles/index.css, which fixes the cascade order. Do not import from TSX. */
+
+.avatar {
+    display: inline-block;
+    flex-shrink: 0;
+    border: var(--line-thin) solid var(--color-line);
+    border-radius: var(--radius-pill);
+}

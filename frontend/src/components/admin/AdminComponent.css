@@ -1,0 +1,23 @@
+/* Imported from styles/index.css, which fixes the cascade order. Do not import from TSX. */
+
+/* ---------- Admin ---------- */
+
+.adminCard {
+    grid-column: 1 / -1;
+}
+
+.adminFields {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: 0 var(--space-5);
+}
+
+@media (max-width: 860px) {
+    .adminCard {
+        grid-column: auto;
+    }
+
+    .adminFields {
+        grid-template-columns: 1fr;
+    }
+}

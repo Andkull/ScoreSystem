@@ -184,7 +184,11 @@ describe('BodyComponent chain status', () => {
 
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent("Can't reach the local chain");
-    expect(alert).toHaveTextContent('127.0.0.1:8545');
+    expect(alert).toHaveTextContent(
+      "Nothing answered at 127.0.0.1:8545. Start Anvil (or check it's still running), then retry.",
+    );
+    // The host is machine text: set in the mono face, like addresses.
+    expect(screen.getByText('127.0.0.1:8545').tagName).toBe('CODE');
 
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(retry).toHaveBeenCalledOnce();

@@ -40,15 +40,21 @@ function unreachableHint() {
     };
   }
   // Validated at build time, but rendering must never throw over a hint.
-  let where = 'Nothing answered.';
+  let host: string | undefined;
   try {
-    where = `Nothing answered at ${new URL(chainConfig.rpcUrl).host}.`;
+    host = new URL(chainConfig.rpcUrl).host;
   } catch {
     // Keep the generic wording.
   }
   return {
     title: "Can't reach the local chain",
-    text: `${where} Start Anvil (or check it's still running), then retry.`,
+    text: (
+      <>
+        {/* The host is machine text, so it is set in the mono face. */}
+        {host ? <>Nothing answered at <code>{host}</code>.</> : 'Nothing answered.'}{' '}
+        Start Anvil (or check it's still running), then retry.
+      </>
+    ),
   };
 }
 
@@ -189,7 +195,7 @@ export function BodyComponent({ address }: BodyProps) {
             On-chain daily game
           </p>
           <h1>
-            Guess. Earn. <span className='gradientText'>Redeem.</span>
+            Guess. Earn. Redeem.
           </h1>
           <p className='heroText'>
             Guess the number once a day to earn points, send points to other

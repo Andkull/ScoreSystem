@@ -55,7 +55,7 @@ export function NetworkBanner({
         <button
           ref={buttonRef}
           type='button'
-          className='secondaryButton networkSwitch'
+          className='secondaryButton'
           aria-disabled={switching || undefined}
           onClick={() => {
             if (!switching) void onSwitch();

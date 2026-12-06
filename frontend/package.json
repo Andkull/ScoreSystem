@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build && node scripts/check-bundle.mjs",
     "build:local": "tsc -b && vite build --mode anvil && node scripts/check-bundle.mjs",
-    "lint": "eslint .",
+    "lint": "eslint . && node scripts/check-styles.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "preview": "vite preview",

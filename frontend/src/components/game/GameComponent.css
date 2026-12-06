@@ -1,0 +1,153 @@
+/* Imported from styles/index.css, which fixes the cascade order. Do not import from TSX. */
+
+/* ---------- Game ---------- */
+
+/* The one card icon in the signature colour. */
+.gameCard .cardIcon {
+    background: var(--color-brand);
+    color: var(--color-on-brand);
+}
+
+.gameControls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    margin-top: var(--space-6);
+}
+
+.numberButtons {
+    display: flex;
+    gap: var(--space-3);
+}
+
+/* Flap tiles: with the score card, the only dark surfaces on the page. */
+.numberButtons button {
+    position: relative;
+    width: var(--size-tile);
+    height: var(--size-tile);
+    border: none;
+    border-radius: var(--radius-md);
+    background: var(--color-board-tile);
+    color: var(--color-on-board);
+    font-family: var(--font-display);
+    font-size: var(--text-3xl);
+    font-weight: var(--weight-display);
+    line-height: var(--leading-flat);
+    font-variant-numeric: tabular-nums;
+    transition:
+        background-color var(--duration-fast) var(--ease-out),
+        color var(--duration-fast) var(--ease-out);
+}
+
+/* The split between the two flaps, across the numeral. */
+.numberButtons button::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 0;
+    right: 0;
+    border-top: var(--line-thin) solid var(--color-board);
+    transform: translateY(-50%);
+    pointer-events: none;
+}
+
+.numberButtons button:hover:not(:disabled):not(.selected) {
+    color: var(--color-brand);
+}
+
+.numberButtons button:disabled {
+    background: var(--color-sunken);
+    color: var(--color-ink-muted);
+}
+
+/* A tile that can't be pressed is still a flap: the split stays, drawn in
+   the line colour. Not on the picked tile: while its guess is sent it keeps
+   the board-coloured split, so the player's pick doesn't change under them
+   (and a grey line through the numeral on orange reads as crossed out). */
+.numberButtons button:disabled:not(.selected)::after {
+    border-top-color: var(--color-line-strong);
+}
+
+/* After :disabled on purpose: the picked tile stays orange while the guess
+   is being sent and the tiles can't be changed. */
+.numberButtons button.selected {
+    background: var(--color-brand);
+    color: var(--color-on-brand);
+}
+
+/* The ring sits inside the tile, on the dark flap, where orange is 5.3:1;
+   on the orange picked tile it is ink (6.3:1). */
+.numberButtons button:focus-visible {
+    outline-color: var(--color-focus-on-board);
+    outline-offset: calc((var(--focus-width) + var(--focus-offset)) * -1);
+}
+
+.numberButtons button.selected:focus-visible {
+    outline-color: var(--color-on-brand);
+}
+
+.gameControls .playButton {
+    min-width: var(--width-button);
+}
+
+.gameResult {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+    margin-top: var(--space-5);
+    padding: var(--space-3-5) var(--space-4);
+    border: var(--line-thin) solid;
+    border-radius: var(--radius-md);
+    font-size: var(--text-md);
+    line-height: var(--leading-snug);
+}
+
+.gameResult > div {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+}
+
+.gameResult strong {
+    font-size: var(--text-md);
+    font-weight: var(--weight-strong);
+}
+
+.gameResultIcon {
+    width: var(--space-8);
+    height: var(--space-8);
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    border-radius: var(--radius-pill);
+    background: var(--color-surface);
+}
+
+.gameResult.won {
+    border-color: var(--color-success);
+    background: var(--color-success-soft);
+    color: var(--color-success);
+}
+
+.gameResult.lost {
+    border-color: var(--color-line-strong);
+    background: var(--color-sunken);
+    color: var(--color-ink);
+}
+
+@media (max-width: 520px) {
+    .gameControls .playButton {
+        width: 100%;
+    }
+
+    .numberButtons {
+        width: 100%;
+    }
+
+    .numberButtons button {
+        flex: 1;
+        width: auto;
+    }
+}

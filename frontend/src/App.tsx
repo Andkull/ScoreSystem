@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import './App.css'
+import './styles/index.css'
 import { scoreSystemAddress } from './blockchain/contract'
 import { chain } from './blockchain/viem'
 import { BodyComponent } from './components/body/BodyComponent'
