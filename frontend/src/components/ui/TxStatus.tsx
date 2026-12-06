@@ -1,7 +1,5 @@
 import type { ReactNode } from 'react';
-import type { Hash } from 'viem';
 import type { TxState } from '../../hooks/useTransaction';
-import { shortenAddress } from '../../utils/format';
 
 type TxStatusProps = {
   state: TxState<unknown>;
@@ -10,69 +8,73 @@ type TxStatusProps = {
   success?: ReactNode;
 };
 
-function TxHash({ hash }: { hash: Hash }) {
-  return (
-    <>
-      {' '}
-      <span title={hash}>Transaction {shortenAddress(hash)}</span>
-    </>
-  );
-}
-
 // The one presentation of a write's lifecycle, used by every card. Both live
-// regions stay mounted so screen readers announce changes: progress and
-// success politely, failures assertively.
+// regions stay mounted so screen readers announce changes: progress, success
+// and user-caused outcomes politely, failures assertively. The full hash sits
+// outside both, so it is readable and copyable but never read out on change.
 export function TxStatus({ state, success }: TxStatusProps) {
-  let progress: ReactNode = null;
-  let failure: ReactNode = null;
+  let polite: ReactNode = null;
+  let assertive: ReactNode = null;
+  let hash: string | undefined;
 
   switch (state.phase) {
     case 'idle':
       break;
     case 'wallet':
-      progress = (
+      polite = (
         <p className='txHint'>Confirm the transaction in your wallet...</p>
       );
       break;
     case 'pending':
-      progress = (
-        <p className='txHint'>
-          Waiting for confirmation...
-          <TxHash hash={state.hash} />
-        </p>
-      );
+      polite = <p className='txHint'>Waiting for confirmation...</p>;
+      hash = state.hash;
       break;
     case 'confirmed':
-      progress =
-        success === undefined || typeof success === 'string' ? (
-          <p className='fieldOk txSuccess'>
-            {success ?? 'Transaction confirmed.'}
-          </p>
-        ) : (
-          success
-        );
-      break;
-    case 'failed':
-      failure = (
-        <p className='txError'>
-          {state.message}
-          {state.hash && <TxHash hash={state.hash} />}
-        </p>
+      polite = (
+        <>
+          {success === undefined || typeof success === 'string' ? (
+            <p className='fieldOk txSuccess'>
+              {success ?? 'Transaction confirmed.'}
+            </p>
+          ) : (
+            success
+          )}
+          {state.refreshFailed && (
+            <p className='txWarning'>
+              Confirmed, but the page couldn't refresh. Reload to see the
+              latest data.
+            </p>
+          )}
+        </>
       );
       break;
+    case 'unconfirmed':
+    case 'unreadable':
+      polite = <p className='txWarning'>{state.message}</p>;
+      hash = state.hash;
+      break;
     case 'rejected':
-      failure = <p className='txError'>{state.message}</p>;
+      polite = <p className='txError'>{state.message}</p>;
+      break;
+    case 'failed':
+      assertive = <p className='txError'>{state.message}</p>;
+      hash = state.hash;
       break;
   }
 
   return (
     <>
       <div role='status' aria-live='polite' aria-atomic='true'>
-        {progress}
+        {polite}
       </div>
       <div aria-live='assertive' aria-atomic='true'>
-        {failure}
+        {assertive}
       </div>
+      {hash && (
+        <p className='txHint txHashLine'>
+          Transaction <code className='txHash'>{hash}</code>
+        </p>
+      )}
     </>
   );
 }

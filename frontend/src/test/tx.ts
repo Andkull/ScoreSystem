@@ -3,8 +3,6 @@ import { UserRejectedRequestError, type Hash } from 'viem';
 import type { OnSubmitted } from '../blockchain/contractFunctions';
 
 export const TX_HASH: Hash = `0x${'ab'.repeat(32)}`;
-// How TxStatus shows TX_HASH.
-export const TX_HASH_TEXT = 'Transaction 0xabab...abab';
 
 // The shared lifecycle copy every card must show (see TxStatus).
 export const AWAITING_WALLET = 'Confirm the transaction in your wallet...';

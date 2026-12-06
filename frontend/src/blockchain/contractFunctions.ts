@@ -8,6 +8,11 @@ import { publicClient, getWalletClient } from "./viem";
 import { scoreSystemAddress } from "./contract";
 import { scoreSystemAbi } from "./abi";
 import { UserFacingError } from "./errors";
+import {
+  ReceiptUnavailableError,
+  ResultUnreadableError,
+  TransactionRevertedError,
+} from "./txErrors";
 
 const scoreSystem = { address: scoreSystemAddress, abi: scoreSystemAbi } as const;
 
@@ -75,9 +80,15 @@ async function waitForConfirmation(
   onSubmitted?: OnSubmitted,
 ): Promise<TransactionReceipt> {
   onSubmitted?.(hash);
-  const receipt = await publicClient.waitForTransactionReceipt({ hash });
+  let receipt: TransactionReceipt;
+  try {
+    receipt = await publicClient.waitForTransactionReceipt({ hash });
+  } catch (err) {
+    // Timeout, receipt not found or an RPC error: the outcome is unknown.
+    throw new ReceiptUnavailableError(hash, err);
+  }
   if (receipt.status === "reverted") {
-    throw new UserFacingError("Transaction reverted");
+    throw new TransactionRevertedError(hash, receipt);
   }
   return receipt;
 }
@@ -150,17 +161,20 @@ export async function playGame(
     // estimation can pick the cheaper losing path and a win runs out of gas.
     gas: 100_000n,
   });
-  const receipt = await waitForConfirmation(
-    await wallet.writeContract(request),
-    onSubmitted,
-  );
+  const hash = await wallet.writeContract(request);
+  const receipt = await waitForConfirmation(hash, onSubmitted);
 
   const [event] = parseEventLogs({
     abi: scoreSystemAbi,
     eventName: "GamePlayed",
     logs: receipt.logs,
   });
-  if (!event) throw new UserFacingError("Game result missing from transaction");
+  if (!event) {
+    throw new ResultUnreadableError(
+      hash,
+      "You played, but the result couldn't be read. Check your score.",
+    );
+  }
 
   const { won, guessedNumber, correctNumber } = event.args;
   return { won, guessedNumber, correctNumber };

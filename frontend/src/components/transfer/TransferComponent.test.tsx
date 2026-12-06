@@ -8,7 +8,7 @@ import {
   AWAITING_WALLET,
   controlledWrite,
   REJECTED,
-  TX_HASH_TEXT,
+  TX_HASH,
   userRejection,
   WAITING,
 } from '../../test/tx';
@@ -55,18 +55,19 @@ describe('TransferComponent transaction lifecycle', () => {
     await user.type(screen.getByLabelText('Amount'), '5');
     await user.click(sendButton());
 
-    expect(screen.getByText(AWAITING_WALLET)).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(AWAITING_WALLET);
     expect(sendButton()).toBeDisabled();
     expect(sendButton()).toHaveTextContent('Transferring...');
 
     write.submit();
-    expect(screen.getByText(WAITING)).toBeInTheDocument();
-    expect(screen.getByText(TX_HASH_TEXT)).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(WAITING);
+    expect(screen.getByText(TX_HASH)).toBeInTheDocument();
 
     write.resolve({} as TransactionReceipt);
     expect(
       await screen.findByText('Sent 5 points to 0x3C44...93BC.'),
     ).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Sent 5 points to 0x3C44...93BC.');
     expect(transferPoints).toHaveBeenCalledExactlyOnceWith(
       MEMBER,
       5n,
@@ -78,7 +79,7 @@ describe('TransferComponent transaction lifecycle', () => {
   });
 
   it('re-enables the button after a rejected wallet prompt', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.mocked(transferPoints).mockRejectedValue(userRejection());
     const { user } = renderTransfer();
 
@@ -86,6 +87,7 @@ describe('TransferComponent transaction lifecycle', () => {
     await user.click(sendButton());
 
     expect(await screen.findByText(REJECTED)).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(REJECTED);
     expect(sendButton()).toBeEnabled();
     expect(sendButton()).toHaveTextContent('Transfer Points');
     // The inputs are kept, so trying again is one click.

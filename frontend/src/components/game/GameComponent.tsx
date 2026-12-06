@@ -111,7 +111,6 @@ export function GameComponent({
         </button>
       </div>
 
-
       {!address && <p className='txHint'>Connect your wallet to play.</p>}
       {address && player && !registered && (
         <p className='txHint'>Register in your profile to play.</p>

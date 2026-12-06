@@ -12,7 +12,7 @@ import {
   AWAITING_WALLET,
   controlledWrite,
   REJECTED,
-  TX_HASH_TEXT,
+  TX_HASH,
   userRejection,
   WAITING,
 } from '../../test/tx';
@@ -323,22 +323,23 @@ describe('BodyComponent registration', () => {
     const user = userEvent.setup();
 
     await user.click(registerButton());
-    expect(screen.getByText(AWAITING_WALLET)).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(AWAITING_WALLET);
     expect(registerButton()).toBeDisabled();
     expect(registerButton()).toHaveTextContent('Registering...');
 
     write.submit();
-    expect(screen.getByText(WAITING)).toBeInTheDocument();
-    expect(screen.getByText(TX_HASH_TEXT)).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(WAITING);
+    expect(screen.getByText(TX_HASH)).toBeInTheDocument();
 
     write.resolve({} as TransactionReceipt);
     expect(
       await screen.findByText("You're registered. Pick a number to play."),
     ).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent("You're registered. Pick a number to play.");
   });
 
   it('re-enables the button after a rejected wallet prompt', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.mocked(registerPlayer).mockRejectedValue(userRejection());
     render(<BodyComponent address={PLAYER} />);
     const user = userEvent.setup();
@@ -346,6 +347,7 @@ describe('BodyComponent registration', () => {
     await user.click(registerButton());
 
     expect(await screen.findByText(REJECTED)).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(REJECTED);
     expect(registerButton()).toBeEnabled();
     expect(registerButton()).toHaveTextContent('Register to play');
   });

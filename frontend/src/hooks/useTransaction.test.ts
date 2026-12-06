@@ -2,6 +2,10 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { UserRejectedRequestError, type Hash } from 'viem';
 import { describe, expect, it, vi } from 'vitest';
 import { UserFacingError } from '../blockchain/errors';
+import {
+  ReceiptUnavailableError,
+  ResultUnreadableError,
+} from '../blockchain/txErrors';
 import { useTransaction, type TxContext } from './useTransaction';
 
 // A promise the test resolves by hand, to observe in-between states.
@@ -80,7 +84,8 @@ describe('useTransaction', () => {
   });
 
   it('marks a rejected wallet prompt as rejected and re-enables right away', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error');
     const { result } = renderHook(() => useTransaction<string>());
     const rejection = new UserRejectedRequestError(new Error('User denied'));
     const refresh = vi.fn(async () => {});
@@ -99,7 +104,9 @@ describe('useTransaction', () => {
     });
     expect(result.current.pending).toBe(false);
     expect(refresh).toHaveBeenCalledOnce();
-    expect(console.error).toHaveBeenCalledExactlyOnceWith(rejection);
+    // User-caused, so a warning rather than an error.
+    expect(console.warn).toHaveBeenCalledExactlyOnceWith(rejection);
+    expect(console.error).not.toHaveBeenCalled();
   });
 
   it('marks a failure before the wallet prompt as failed, without a hash', async () => {
@@ -163,9 +170,16 @@ describe('useTransaction', () => {
 
     expect(outcome).toBe('receipt');
     expect(result.current.pending).toBe(false);
-    expect(result.current.status).toEqual({ phase: 'confirmed', result: 'receipt' });
+    expect(result.current.status).toEqual({
+      phase: 'confirmed',
+      result: 'receipt',
+      refreshFailed: true,
+    });
     // The refresh error is logged rather than lost.
-    expect(console.error).toHaveBeenCalledExactlyOnceWith(refreshError);
+    expect(console.error).toHaveBeenCalledExactlyOnceWith(
+      'Refresh after transaction failed',
+      refreshError,
+    );
   });
 
   it('keeps the action failure when the refresh fails too', async () => {
@@ -193,7 +207,11 @@ describe('useTransaction', () => {
       message: 'first failure',
     });
     expect(console.error).toHaveBeenNthCalledWith(1, failure);
-    expect(console.error).toHaveBeenNthCalledWith(2, refreshError);
+    expect(console.error).toHaveBeenNthCalledWith(
+      2,
+      'Refresh after transaction failed',
+      refreshError,
+    );
   });
 
   it('clears the previous outcome when a new run starts', async () => {
@@ -221,6 +239,147 @@ describe('useTransaction', () => {
     });
     expect(result.current.status.phase).toBe('confirmed');
     expect(console.error).toHaveBeenCalledExactlyOnceWith(failure);
+  });
+
+  it("marks a sent transaction whose receipt couldn't be fetched as unconfirmed", async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { result } = renderHook(() => useTransaction<string>());
+    const error = new ReceiptUnavailableError(HASH, new Error('timeout'));
+
+    await act(async () => {
+      await result.current.run(async ({ onSubmitted }) => {
+        onSubmitted(HASH);
+        throw error;
+      });
+    });
+
+    expect(result.current.status).toEqual({
+      phase: 'unconfirmed',
+      hash: HASH,
+      message: error.message,
+    });
+    expect(result.current.pending).toBe(false);
+    expect(console.error).toHaveBeenCalledExactlyOnceWith(error);
+  });
+
+  it("marks a mined transaction whose result can't be read as unreadable, not failed", async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { result } = renderHook(() => useTransaction<string>());
+    const error = new ResultUnreadableError(HASH, 'You played, but...');
+
+    await act(async () => {
+      await result.current.run(async () => {
+        throw error;
+      });
+    });
+
+    expect(result.current.status).toEqual({
+      phase: 'unreadable',
+      hash: HASH,
+      message: 'You played, but...',
+    });
+    // Logged with the hash, so the transaction can be looked up.
+    expect(console.error).toHaveBeenCalledExactlyOnceWith(
+      'Transaction result unreadable',
+      HASH,
+      error,
+    );
+  });
+
+  it('sends once when run() is called again while a run is in flight', async () => {
+    const { result } = renderHook(() => useTransaction<string>());
+    const action = deferred<string>();
+    const first = vi.fn(() => action.promise);
+    const second = vi.fn(async () => 'second');
+
+    let run1!: Promise<string | undefined>;
+    let run2!: Promise<string | undefined>;
+    act(() => {
+      run1 = result.current.run(first);
+      run2 = result.current.run(second);
+    });
+
+    await expect(run2).resolves.toBeUndefined();
+    expect(second).not.toHaveBeenCalled();
+    expect(result.current.status).toEqual({ phase: 'wallet' });
+
+    await act(async () => {
+      action.resolve('first');
+      await run1;
+    });
+    expect(first).toHaveBeenCalledOnce();
+    expect(result.current.status).toMatchObject({
+      phase: 'confirmed',
+      result: 'first',
+    });
+  });
+
+  it('ignores a hash reported after the run has settled', async () => {
+    const { result } = renderHook(() => useTransaction<string>());
+    let ctx!: TxContext;
+
+    await act(async () => {
+      await result.current.run(async (tx) => {
+        ctx = tx;
+        return 'receipt';
+      });
+    });
+    act(() => ctx.onSubmitted(HASH));
+    expect(result.current.status).toEqual({
+      phase: 'confirmed',
+      result: 'receipt',
+    });
+
+    // Nor can it overwrite a newer run.
+    const next = deferred<string>();
+    act(() => {
+      void result.current.run(() => next.promise);
+    });
+    act(() => ctx.onSubmitted(HASH));
+    expect(result.current.status).toEqual({ phase: 'wallet' });
+  });
+
+  it('reset() clears a settled outcome even while the refresh runs', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { result } = renderHook(() => useTransaction<string>());
+    const refresh = deferred();
+    const onSettled = vi.fn(() => refresh.promise);
+
+    let run!: Promise<unknown>;
+    act(() => {
+      run = result.current.run(async () => 'done', onSettled);
+    });
+    await waitFor(() => expect(onSettled).toHaveBeenCalled());
+    expect(result.current.status.phase).toBe('confirmed');
+
+    act(() => result.current.reset());
+    expect(result.current.status).toEqual({ phase: 'idle' });
+    // Buttons stay disabled until the refresh lands.
+    expect(result.current.pending).toBe(true);
+
+    // A failing refresh doesn't bring the dismissed outcome back.
+    await act(async () => {
+      refresh.reject(new Error('RPC down'));
+      await run;
+    });
+    expect(result.current.status).toEqual({ phase: 'idle' });
+    expect(result.current.pending).toBe(false);
+  });
+
+  it('reset() never clears a sent transaction that is still pending', () => {
+    const { result } = renderHook(() => useTransaction<string>());
+    const action = deferred<string>();
+    let ctx!: TxContext;
+    act(() => {
+      void result.current.run((tx) => {
+        ctx = tx;
+        return action.promise;
+      });
+    });
+    act(() => ctx.onSubmitted(HASH));
+
+    act(() => result.current.reset());
+    expect(result.current.status).toEqual({ phase: 'pending', hash: HASH });
   });
 
   it('reset() dismisses a finished outcome', async () => {

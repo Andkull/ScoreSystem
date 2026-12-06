@@ -7,7 +7,7 @@ import {
   AWAITING_WALLET,
   controlledWrite,
   REJECTED,
-  TX_HASH_TEXT,
+  TX_HASH,
   userRejection,
   WAITING,
 } from '../../test/tx';
@@ -41,30 +41,32 @@ describe('RewardComponent transaction lifecycle', () => {
     const { onPurchased, user } = renderReward();
 
     await user.click(buyButton());
-    expect(screen.getByText(AWAITING_WALLET)).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(AWAITING_WALLET);
     expect(buyButton()).toBeDisabled();
     expect(buyButton()).toHaveTextContent('Buying...');
 
     write.submit();
-    expect(screen.getByText(WAITING)).toBeInTheDocument();
-    expect(screen.getByText(TX_HASH_TEXT)).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(WAITING);
+    expect(screen.getByText(TX_HASH)).toBeInTheDocument();
 
     write.resolve({} as TransactionReceipt);
     expect(
       await screen.findByText('T-shirt claimed! 50 points spent.'),
     ).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('T-shirt claimed! 50 points spent.');
     expect(buyTshirt).toHaveBeenCalledExactlyOnceWith(expect.any(Function));
     expect(onPurchased).toHaveBeenCalledOnce();
   });
 
   it('re-enables the button after a rejected wallet prompt', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.mocked(buyTshirt).mockRejectedValue(userRejection());
     const { user } = renderReward();
 
     await user.click(buyButton());
 
     expect(await screen.findByText(REJECTED)).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(REJECTED);
     expect(buyButton()).toBeEnabled();
     expect(buyButton()).toHaveTextContent('Buy T-shirt');
   });

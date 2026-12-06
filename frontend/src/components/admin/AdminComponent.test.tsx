@@ -8,7 +8,7 @@ import {
   AWAITING_WALLET,
   controlledWrite,
   REJECTED,
-  TX_HASH_TEXT,
+  TX_HASH,
   userRejection,
   WAITING,
 } from '../../test/tx';
@@ -142,21 +142,22 @@ describe('AdminComponent', () => {
 
       await user.type(amountInput(), '10');
       await user.click(giveButton());
-      expect(screen.getByText(AWAITING_WALLET)).toBeInTheDocument();
+      expect(screen.getByRole('status')).toHaveTextContent(AWAITING_WALLET);
       expect(screen.getByRole('button', { name: /giving/i })).toBeDisabled();
 
       write.submit();
-      expect(screen.getByText(WAITING)).toBeInTheDocument();
-      expect(screen.getByText(TX_HASH_TEXT)).toBeInTheDocument();
+      expect(screen.getByRole('status')).toHaveTextContent(WAITING);
+      expect(screen.getByText(TX_HASH)).toBeInTheDocument();
 
       write.resolve({} as TransactionReceipt);
       expect(
         await screen.findByText('Gave 10 points to 0x3C44...93BC.'),
       ).toBeInTheDocument();
+      expect(screen.getByRole('status')).toHaveTextContent('Gave 10 points to 0x3C44...93BC.');
     });
 
     it('re-enables the button after a rejected wallet prompt', async () => {
-      vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
       vi.mocked(adminGivePoints).mockRejectedValue(userRejection());
       const { user } = renderAdmin(50n);
 
@@ -164,6 +165,7 @@ describe('AdminComponent', () => {
       await user.click(giveButton());
 
       expect(await screen.findByText(REJECTED)).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(REJECTED);
       expect(giveButton()).toBeEnabled();
       expect(amountInput()).toHaveValue(10);
     });

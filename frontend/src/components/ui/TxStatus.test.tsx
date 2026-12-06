@@ -6,18 +6,30 @@ import { TxStatus } from './TxStatus';
 
 const HASH: Hash = `0x1234${'0'.repeat(56)}abcd`;
 
+function regions(container: HTMLElement) {
+  const polite = screen.getByRole('status');
+  const assertive = container.querySelector('[aria-live="assertive"]');
+  if (!assertive) throw new Error('assertive live region missing');
+  return { polite, assertive };
+}
+
 function renderStatus(state: TxState<unknown>, success?: string) {
   const { container } = render(<TxStatus state={state} success={success} />);
-  const polite = container.querySelector('[aria-live="polite"]');
-  const assertive = container.querySelector('[aria-live="assertive"]');
-  if (!polite || !assertive) throw new Error('live regions missing');
-  return { polite, assertive };
+  return regions(container);
+}
+
+// The full hash, outside both live regions so it isn't read out on change.
+function expectHashShown() {
+  const code = screen.getByText(HASH);
+  expect(code.tagName).toBe('CODE');
+  expect(code.closest('[aria-live]')).toBeNull();
 }
 
 describe('TxStatus', () => {
   it('keeps both live regions mounted, and empty, when idle', () => {
     // Regions must exist before their content changes to be announced.
     const { polite, assertive } = renderStatus({ phase: 'idle' });
+    expect(polite).toHaveAttribute('aria-live', 'polite');
     expect(polite).toBeEmptyDOMElement();
     expect(assertive).toBeEmptyDOMElement();
   });
@@ -28,11 +40,11 @@ describe('TxStatus', () => {
     expect(assertive).toBeEmptyDOMElement();
   });
 
-  it('shows the sent transaction hash while waiting, politely', () => {
+  it('waits politely and shows the full hash outside the announcement', () => {
     const { polite, assertive } = renderStatus({ phase: 'pending', hash: HASH });
     expect(polite).toHaveTextContent('Waiting for confirmation...');
-    expect(polite).toHaveTextContent('Transaction 0x1234...abcd');
-    expect(screen.getByTitle(HASH)).toBeInTheDocument();
+    expect(polite).not.toHaveTextContent(HASH);
+    expectHashShown();
     expect(assertive).toBeEmptyDOMElement();
   });
 
@@ -55,6 +67,17 @@ describe('TxStatus', () => {
     expect(polite).not.toHaveTextContent('Transaction confirmed.');
   });
 
+  it("says when a confirmed write's refresh failed", () => {
+    const { polite } = renderStatus(
+      { phase: 'confirmed', result: undefined, refreshFailed: true },
+      'Sent 5 points.',
+    );
+    expect(polite).toHaveTextContent('Sent 5 points.');
+    expect(polite).toHaveTextContent(
+      "Confirmed, but the page couldn't refresh. Reload to see the latest data.",
+    );
+  });
+
   it('announces a failure assertively, with the hash when it was sent', () => {
     const { polite, assertive } = renderStatus({
       phase: 'failed',
@@ -62,7 +85,7 @@ describe('TxStatus', () => {
       message: 'Transaction reverted',
     });
     expect(assertive).toHaveTextContent('Transaction reverted');
-    expect(assertive).toHaveTextContent('Transaction 0x1234...abcd');
+    expectHashShown();
     expect(polite).toBeEmptyDOMElement();
   });
 
@@ -72,15 +95,58 @@ describe('TxStatus', () => {
       message: 'Register in your profile first.',
     });
     expect(assertive).toHaveTextContent('Register in your profile first.');
-    expect(assertive).not.toHaveTextContent('Transaction 0x');
+    expect(screen.queryByText(/^0x/)).not.toBeInTheDocument();
   });
 
-  it('announces a rejected prompt assertively', () => {
+  it('announces a rejected prompt politely: the user chose it', () => {
     const { polite, assertive } = renderStatus({
       phase: 'rejected',
       message: 'Transaction rejected in wallet.',
     });
-    expect(assertive).toHaveTextContent('Transaction rejected in wallet.');
-    expect(polite).toBeEmptyDOMElement();
+    expect(polite).toHaveTextContent('Transaction rejected in wallet.');
+    expect(assertive).toBeEmptyDOMElement();
+  });
+
+  it("explains politely, with the hash, when a receipt couldn't be fetched", () => {
+    const { polite, assertive } = renderStatus({
+      phase: 'unconfirmed',
+      hash: HASH,
+      message: "We couldn't confirm the transaction yet.",
+    });
+    expect(polite).toHaveTextContent("We couldn't confirm the transaction yet.");
+    expectHashShown();
+    expect(assertive).toBeEmptyDOMElement();
+  });
+
+  it("explains politely, with the hash, when a result couldn't be read", () => {
+    const { polite, assertive } = renderStatus({
+      phase: 'unreadable',
+      hash: HASH,
+      message: "You played, but the result couldn't be read. Check your score.",
+    });
+    expect(polite).toHaveTextContent("the result couldn't be read");
+    expectHashShown();
+    expect(assertive).toBeEmptyDOMElement();
+  });
+
+  it('keeps the same live region nodes through a whole lifecycle', () => {
+    const { container, rerender } = render(
+      <TxStatus state={{ phase: 'idle' }} />,
+    );
+    const { polite, assertive } = regions(container);
+
+    const states: TxState<unknown>[] = [
+      { phase: 'wallet' },
+      { phase: 'pending', hash: HASH },
+      { phase: 'confirmed', hash: HASH, result: undefined },
+      { phase: 'failed', hash: HASH, message: 'Transaction reverted' },
+    ];
+    for (const state of states) {
+      rerender(<TxStatus state={state} />);
+      const current = regions(container);
+      expect(current.polite).toBe(polite);
+      expect(current.assertive).toBe(assertive);
+    }
+    expect(assertive).toHaveTextContent('Transaction reverted');
   });
 });

@@ -1,6 +1,5 @@
-import type { Hex } from "viem";
+import type { Address } from "viem";
 
-// Works for any 0x value: addresses and transaction hashes.
-export function shortenAddress(address: Hex) {
+export function shortenAddress(address: Address) {
   return `${address.slice(0, 6)}...${address.slice(-4)}`;
 }

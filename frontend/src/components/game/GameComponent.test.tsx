@@ -13,10 +13,11 @@ import type {
   PlayerData,
 } from '../../blockchain/contractFunctions';
 import { playGame } from '../../blockchain/contractFunctions';
+import { ResultUnreadableError } from '../../blockchain/txErrors';
 import {
   AWAITING_WALLET,
   controlledWrite,
-  TX_HASH_TEXT,
+  TX_HASH,
   WAITING,
 } from '../../test/tx';
 import { GameComponent } from './GameComponent';
@@ -156,11 +157,11 @@ describe('GameComponent', () => {
       const pendingButton = screen.getByRole('button', { name: /playing/i });
       expect(pendingButton).toBeDisabled();
       expect(numberButton(1)).toBeDisabled();
-      expect(screen.getByText(AWAITING_WALLET)).toBeInTheDocument();
+      expect(screen.getByRole('status')).toHaveTextContent(AWAITING_WALLET);
 
       tx.submit();
-      expect(screen.getByText(WAITING)).toBeInTheDocument();
-      expect(screen.getByText(TX_HASH_TEXT)).toBeInTheDocument();
+      expect(screen.getByRole('status')).toHaveTextContent(WAITING);
+      expect(screen.getByText(TX_HASH)).toBeInTheDocument();
       expect(pendingButton).toBeDisabled();
 
       tx.resolve(WIN);
@@ -222,6 +223,7 @@ describe('GameComponent', () => {
   describe('failures', () => {
     beforeEach(() => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
     });
 
     it('explains a rejected wallet prompt and leaves the game playable', async () => {
@@ -239,8 +241,27 @@ describe('GameComponent', () => {
       expect(playButton()).toHaveTextContent('Play Game');
       // Data is refreshed even after a failure.
       expect(onPlayed).toHaveBeenCalledOnce();
-      // The failure is logged, and nothing else (e.g. React warnings) is hidden.
-      expect(console.error).toHaveBeenCalledExactlyOnceWith(rejection);
+      // A user choice: logged as a warning, and nothing else is hidden.
+      expect(console.warn).toHaveBeenCalledExactlyOnceWith(rejection);
+      expect(console.error).not.toHaveBeenCalled();
+    });
+
+    it("says the game was played, not failed, when its result can't be read", async () => {
+      const message =
+        "You played, but the result couldn't be read. Check your score.";
+      vi.mocked(playGame).mockRejectedValue(
+        new ResultUnreadableError(TX_HASH, message),
+      );
+      const { onPlayed, user } = renderGame();
+
+      await user.click(numberButton(2));
+      await user.click(playButton());
+
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      // Not announced as a failure, and the hash is there to look it up.
+      expect(screen.getByRole('status')).toHaveTextContent(message);
+      expect(screen.getByText(TX_HASH)).toBeInTheDocument();
+      expect(onPlayed).toHaveBeenCalledOnce();
     });
 
     it('turns a contract revert into a plain message', async () => {

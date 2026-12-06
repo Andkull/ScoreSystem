@@ -459,10 +459,31 @@ button:disabled {
 /* ---------- Messages ---------- */
 
 .txHint,
-.txError {
+.txError,
+.txWarning {
     margin-top: 14px;
     font-size: 13px;
     line-height: 1.5;
+}
+
+.txWarning {
+    color: var(--warning);
+}
+
+.txHashLine {
+    margin-top: 4px;
+}
+
+/* The full hash stays in the DOM, so it is selected and copied whole. */
+.txHash {
+    display: inline-block;
+    max-width: 18ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    user-select: all;
 }
 
 .txHint {
