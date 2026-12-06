@@ -1,6 +1,8 @@
 import {
   notifyManager,
   skipToken,
+  type Query,
+  type QueryClient,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -29,11 +31,46 @@ export type RefreshOptions = {
   also?: readonly Address[];
 };
 
+// Re-reads the given players where they're cached (on screen), for live
+// updates. Never rejects: a failed read shows where that player is.
+export async function refetchPlayers(
+  queryClient: QueryClient,
+  players: readonly Address[],
+) {
+  const wanted = new Set(players.map((a) => a.toLowerCase()));
+  const predicate = (query: Query) => {
+    const [key, player] = query.queryKey;
+    return (
+      key === PLAYERS_KEY[0] &&
+      typeof player === "string" &&
+      wanted.has(player.toLowerCase())
+    );
+  };
+  // Never cancel a read in flight: a steady stream of events (anyone can
+  // name any player) would otherwise keep restarting it, and it may be the
+  // read a write's refresh is waiting on. It may predate this event's block,
+  // though, so read once more after it. useLiveUpdates.test.ts guards this.
+  const wasFetching = queryClient.isFetching({ predicate }) > 0;
+  await queryClient.invalidateQueries({ predicate }, { cancelRefetch: false });
+  if (wasFetching) {
+    await queryClient.invalidateQueries({ predicate }, { cancelRefetch: false });
+  }
+}
+
+// Live updates miss events emitted while no watcher runs (an account switch,
+// the node unreachable); this slow re-read catches up on them, and turns an
+// outage into a failed read the page shows with its Retry.
+const PLAYER_BACKSTOP_MS = 30_000;
+
 export function usePlayerData(address?: Address) {
   const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: [...PLAYERS_KEY, address],
     queryFn: address ? () => getPlayerData(address) : skipToken,
+    refetchInterval: PLAYER_BACKSTOP_MS,
+    // Also in a hidden tab, so the page is never more than one interval
+    // behind when it's shown again (refetch on focus is off app-wide).
+    refetchIntervalInBackground: true,
   });
 
   const commitPending =

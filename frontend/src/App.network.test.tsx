@@ -16,6 +16,7 @@ vi.mock('./blockchain/contractFunctions', () => ({
 }));
 vi.mock('./hooks/useGameConfig', () => ({ useGameConfig: vi.fn() }));
 vi.mock('./hooks/usePlayerData', () => ({ usePlayerData: vi.fn() }));
+vi.mock('./hooks/useLiveUpdates', () => ({ useLiveUpdates: vi.fn() }));
 vi.mock('./components/game/GameComponent', () => ({ GameComponent: () => null }));
 vi.mock('./components/transfer/TransferComponent', () => ({
   TransferComponent: () => null,

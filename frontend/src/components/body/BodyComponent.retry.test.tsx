@@ -14,6 +14,7 @@ vi.mock('../../blockchain/contractFunctions', () => ({
   getPlayerData: vi.fn(),
   getLatestBlockNumber: vi.fn(),
   registerPlayer: vi.fn(),
+  watchPlayerChanges: vi.fn(() => () => {}),
 }));
 // The cards have their own tests.
 vi.mock('../game/GameComponent', () => ({ GameComponent: () => null }));

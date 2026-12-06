@@ -37,6 +37,34 @@ describe('usePlayerData', () => {
     expect(getPlayerData).toHaveBeenCalledWith(ALICE);
   });
 
+  it('re-reads every 30 s, to catch up on events live updates missed', async () => {
+    // Only setInterval (TanStack's refetchInterval). No waitFor here: both
+    // Testing Library's and Vitest's would poll or advance the fake clock.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    // TanStack notifies on a (real) zero timeout: let a few pass.
+    const settle = () =>
+      act(async () => {
+        for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+      });
+    try {
+      vi.mocked(getPlayerData).mockResolvedValueOnce(player(18n));
+      vi.mocked(getPlayerData).mockResolvedValueOnce(player(23n));
+      const { wrapper } = createQueryWrapper();
+      const { result } = renderHook(() => usePlayerData(ALICE), { wrapper });
+      await settle();
+      expect(result.current.player?.score).toBe(18n);
+
+      await act(async () => vi.advanceTimersByTime(29_999));
+      expect(getPlayerData).toHaveBeenCalledTimes(1);
+      await act(async () => vi.advanceTimersByTime(1));
+      await settle();
+      expect(getPlayerData).toHaveBeenCalledTimes(2);
+      expect(result.current.player?.score).toBe(23n);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('never shows the previous address while the new one loads', async () => {
     vi.mocked(getPlayerData).mockImplementation(async (address) =>
       address === ALICE ? player(18n) : new Promise<PlayerData>(() => {}),

@@ -21,6 +21,7 @@ import {
   registerPlayer,
   REVEAL_GAS,
   revealGuess,
+  watchPlayerChanges,
 } from './contractFunctions';
 import {
   appSecretScope,
@@ -50,6 +51,7 @@ vi.mock('./viem', () => ({
     getTransactionReceipt: vi.fn(),
     getTransaction: vi.fn(),
     getBlockNumber: vi.fn(),
+    watchContractEvent: vi.fn(),
   },
   getWalletClient: vi.fn(),
 }));
@@ -635,5 +637,80 @@ describe('commit–reveal', () => {
     vi.mocked(publicClient.getBlockNumber).mockResolvedValue(42n);
     await expect(getLatestBlockNumber()).resolves.toBe(42n);
     expect(publicClient.getBlockNumber).toHaveBeenCalledWith({ cacheTime: 0 });
+  });
+});
+
+describe('watchPlayerChanges', () => {
+  type WatchArgs = {
+    address: Address;
+    abi: unknown;
+    onLogs: (logs: unknown[]) => void;
+    onError: (error: Error) => void;
+  };
+  function watch() {
+    const unwatch = vi.fn();
+    vi.mocked(publicClient.watchContractEvent).mockReturnValue(unwatch);
+    const onPlayers = vi.fn();
+    const onError = vi.fn();
+    const stop = watchPlayerChanges(onPlayers, onError);
+    const args = vi.mocked(publicClient.watchContractEvent).mock.calls[0][0] as unknown as WatchArgs;
+    return { unwatch, onPlayers, onError, stop, args };
+  }
+
+  it('watches every event of this contract and returns the unwatch', () => {
+    const { unwatch, stop, args } = watch();
+    expect(args.address).toBe(CONTRACT);
+    expect(args.abi).toBe(scoreSystemAbi);
+    expect(args).not.toHaveProperty('eventName');
+    expect(stop).toBe(unwatch);
+  });
+
+  it('reports each player named in a batch of logs once', () => {
+    const { onPlayers, args } = watch();
+    args.onLogs([
+      { eventName: 'PointsTransferred', args: { from: OTHER, to: ACCOUNT, amount: 5n } },
+      { eventName: 'PointsDistributed', args: { to: ACCOUNT, amount: 10n } },
+      { eventName: 'StreakUpdated', args: { player: OTHER, currentStreak: 1n, bestStreak: 1n } },
+    ]);
+    expect(onPlayers).toHaveBeenCalledExactlyOnceWith([OTHER, ACCOUNT]);
+  });
+
+  it('skips logs it could not decode and stays quiet when no player is named', () => {
+    const { onPlayers, args } = watch();
+    args.onLogs([{ eventName: undefined, args: undefined }, { args: {} }]);
+    expect(onPlayers).not.toHaveBeenCalled();
+  });
+
+  // watchPlayerChanges treats every address in an event as a player to
+  // re-read. A new event with another kind of address (a token, a contract)
+  // must be handled there before this list is updated.
+  it('relies on every event address being a player (or an owner)', () => {
+    const addressArgs = Object.fromEntries(
+      scoreSystemAbi
+        .filter((item) => item.type === 'event')
+        .map((event) => [
+          event.name,
+          event.inputs.filter((input) => input.type === 'address').map((input) => input.name),
+        ]),
+    );
+    expect(addressArgs).toEqual({
+      CommitForfeited: ['player'],
+      Committed: ['player'],
+      GamePlayed: ['player'],
+      MemberRegistered: ['member'],
+      OwnershipTransferStarted: ['previousOwner', 'newOwner'],
+      OwnershipTransferred: ['previousOwner', 'newOwner'],
+      PointsDistributed: ['to'],
+      PointsTransferred: ['from', 'to'],
+      StreakUpdated: ['player'],
+      TshirtWon: ['member'],
+    });
+  });
+
+  it('passes watch errors on', () => {
+    const { onError, args } = watch();
+    const failure = new Error('filter not found');
+    args.onError(failure);
+    expect(onError).toHaveBeenCalledExactlyOnceWith(failure);
   });
 });
