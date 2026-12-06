@@ -44,10 +44,10 @@ describe('AdminComponent', () => {
 
     await user.type(amountInput(), '51');
 
-    // The error is announced and tied to the field, so a screen reader user
-    // hears why the button is disabled.
-    const error = screen.getByRole('alert');
-    expect(error).toHaveTextContent('You can award at most 50 points at a time.');
+    // The error is tied to the field, so a screen reader user hears why the
+    // button is disabled when they reach the field. It is not a live region:
+    // it changes on every keystroke and would interrupt typing.
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(amountInput()).toHaveAttribute('aria-invalid', 'true');
     expect(amountInput()).toHaveAccessibleDescription(
       'You can award at most 50 points at a time.',
@@ -64,8 +64,11 @@ describe('AdminComponent', () => {
     await user.clear(amountInput());
     await user.type(amountInput(), '50');
 
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('You can award at most 50 points at a time.'),
+    ).not.toBeInTheDocument();
     expect(amountInput()).not.toHaveAttribute('aria-invalid', 'true');
+    expect(amountInput()).not.toHaveAttribute('aria-describedby');
     expect(giveButton()).toBeEnabled();
   });
 
@@ -74,7 +77,7 @@ describe('AdminComponent', () => {
 
     await user.type(amountInput(), '0');
 
-    expect(screen.getByRole('alert')).toHaveTextContent(
+    expect(amountInput()).toHaveAccessibleDescription(
       'Enter a whole number of points greater than 0.',
     );
     expect(giveButton()).toBeDisabled();
@@ -93,6 +96,8 @@ describe('AdminComponent', () => {
     expect(memberInput).toHaveAccessibleDescription(
       "This address isn't a registered member.",
     );
+    // Not a live region: the lookup error changes as the address is typed.
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('sends an award of exactly the limit', async () => {

@@ -90,7 +90,7 @@ export function AdminComponent({ onGiven, maxGrant }: AdminProps) {
             }}
           />
           {memberError && (
-            <p id='adminMember-error' className='txError fieldMessage' role='alert'>
+            <p id='adminMember-error' className='txError fieldMessage'>
               {memberError}
             </p>
           )}
@@ -119,7 +119,7 @@ export function AdminComponent({ onGiven, maxGrant }: AdminProps) {
             }}
           />
           {amountError && (
-            <p id='adminAmount-error' className='txError fieldMessage' role='alert'>
+            <p id='adminAmount-error' className='txError fieldMessage'>
               {amountError}
             </p>
           )}
