@@ -219,7 +219,7 @@ describe('GameComponent', () => {
       await user.click(numberButton(3));
       await user.click(playButton());
 
-      expect(await screen.findByText('Transaction rejected in wallet')).toBeInTheDocument();
+      expect(await screen.findByText('Transaction rejected in wallet.')).toBeInTheDocument();
       // The guess is kept, so trying again is one click.
       expect(numberButton(3)).toHaveAttribute('aria-pressed', 'true');
       expect(playButton()).toBeEnabled();
@@ -239,7 +239,7 @@ describe('GameComponent', () => {
       await user.click(playButton());
 
       expect(
-        await screen.findByText('You can play again in 3h 12m'),
+        await screen.findByText('You can play again in 3h 12m.'),
       ).toBeInTheDocument();
       expect(playButton()).toBeEnabled();
       expect(console.error).toHaveBeenCalledExactlyOnceWith(revert);

@@ -72,30 +72,30 @@ afterEach(() => {
 
 describe('getErrorMessage: ScoreSystem custom errors', () => {
   it.each([
-    ['NotAdmin', [], 'Only the admin can do this'],
-    ['NotRegistered', [], 'Register first to play, send points or claim a T-shirt'],
-    ['AlreadyRegistered', [], "You're already registered"],
-    ['InvalidGuess', [4n], 'Pick a number from 1 to 3'],
-    ['ReceiverNotMember', [MEMBER], "That address isn't a registered member"],
-    ['InsufficientPoints', [10n, 20n], 'You need 20 points but have 10'],
-    ['InsufficientPoints', [49n, 50n], 'You need 50 points but have 49'],
-    ['TshirtAlreadyClaimed', [], "You've already claimed your T-shirt"],
-    ['ZeroAmount', [], 'Enter an amount greater than zero'],
-    ['SelfTransfer', [], "You can't send points to yourself"],
+    ['NotAdmin', [], 'Only the admin can do this.'],
+    ['NotRegistered', [], 'Register in your profile first.'],
+    ['AlreadyRegistered', [], "You're already registered."],
+    ['InvalidGuess', [4n], 'Pick a number between 1 and 3.'],
+    ['ReceiverNotMember', [MEMBER], "This address isn't a registered member."],
+    ['InsufficientPoints', [10n, 20n], 'You need 20 points but have 10.'],
+    ['InsufficientPoints', [49n, 50n], 'You need 50 points but have 49.'],
+    ['TshirtAlreadyClaimed', [], "You've already claimed your T-shirt."],
+    ['ZeroAmount', [], 'Enter a whole number of points greater than 0.'],
+    ['SelfTransfer', [], "You can't send points to yourself."],
   ])('%s(%o) → %s', (name, args, message) => {
     expect(getErrorMessage(revertWithCustom(name, args), NOW_MS)).toBe(message);
   });
 
   it.each([
-    [3n * 3600n + 12n * 60n, 'You can play again in 3h 12m'],
+    [3n * 3600n + 12n * 60n, 'You can play again in 3h 12m.'],
     // Rounds up, so the countdown never says "now" too early.
-    [3n * 3600n + 11n * 60n + 1n, 'You can play again in 3h 12m'],
-    [24n * 3600n, 'You can play again in 24h 0m'],
-    [5n * 60n, 'You can play again in 5m'],
-    [30n, 'You can play again in less than a minute'],
+    [3n * 3600n + 11n * 60n + 1n, 'You can play again in 3h 12m.'],
+    [24n * 3600n, 'You can play again in 24h.'],
+    [5n * 60n, 'You can play again in 5m.'],
+    [30n, 'You can play again in less than a minute.'],
     // The chain's clock can run ahead of ours.
-    [0n, 'Your cooldown has just ended, try again'],
-    [-90n, 'Your cooldown has just ended, try again'],
+    [0n, 'Your cooldown just ended. Try again.'],
+    [-90n, 'Your cooldown just ended. Try again.'],
   ])('CooldownActive %ss ahead → %s', (secondsAhead, message) => {
     const error = revertWithCustom('CooldownActive', [NOW_S + secondsAhead]);
     expect(getErrorMessage(error, NOW_MS)).toBe(message);
@@ -105,7 +105,7 @@ describe('getErrorMessage: ScoreSystem custom errors', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(NOW_MS);
     const error = revertWithCustom('CooldownActive', [NOW_S + 3600n]);
-    expect(getErrorMessage(error)).toBe('You can play again in 1h 0m');
+    expect(getErrorMessage(error)).toBe('You can play again in 1h.');
   });
 
   it.each([
@@ -123,19 +123,19 @@ describe('getErrorMessage: ScoreSystem custom errors', () => {
       },
     );
     const message = getErrorMessage(error, NOW_MS);
-    expect(message).toBe('The contract rejected this transaction');
+    expect(message).toBe("The contract returned an error this app doesn't recognize. Try refreshing the page.");
     expect(message).not.toMatch(/NaN|undefined/);
   });
 
   it('finds the custom error when viem wraps it in a call error', () => {
     const inner = revertWithCustom('ZeroAmount');
     const outer = new BaseError('Execution reverted', { cause: inner });
-    expect(getErrorMessage(outer)).toBe('Enter an amount greater than zero');
+    expect(getErrorMessage(outer)).toBe('Enter a whole number of points greater than 0.');
   });
 
   it('never shows a raw selector for an error the ABI does not know', () => {
     const message = getErrorMessage(revertWithData('0xdeadbeef'));
-    expect(message).toBe('The contract rejected this transaction');
+    expect(message).toBe("The contract returned an error this app doesn't recognize. Try refreshing the page.");
     expect(message).not.toMatch(/0x/i);
   });
 
@@ -156,7 +156,7 @@ describe('getErrorMessage: ScoreSystem custom errors', () => {
         : [];
       const message = getErrorMessage(revertWithCustom(name, args), NOW_MS);
       expect(message, name).not.toMatch(/0x|revert|signature/i);
-      expect(message, name).not.toBe('The contract rejected this transaction');
+      expect(message, name).not.toBe("The contract returned an error this app doesn't recognize. Try refreshing the page.");
     }
   });
 });
@@ -170,7 +170,7 @@ describe('getErrorMessage', () => {
 
   it('explains a rejected wallet prompt in plain words', () => {
     const error = new UserRejectedRequestError(new Error('User denied'));
-    expect(getErrorMessage(error)).toBe('Transaction rejected in wallet');
+    expect(getErrorMessage(error)).toBe('Transaction rejected in wallet.');
   });
 
   it('finds a wallet rejection wrapped in a contract call error', () => {
@@ -178,7 +178,7 @@ describe('getErrorMessage', () => {
       new UserRejectedRequestError(new Error('User denied')),
       { abi: scoreSystemAbi, functionName: 'buyTshirt', args: [] },
     );
-    expect(getErrorMessage(error)).toBe('Transaction rejected in wallet');
+    expect(getErrorMessage(error)).toBe('Transaction rejected in wallet.');
   });
 
   it('describes a revert that has no reason', () => {
@@ -200,8 +200,8 @@ describe('getErrorMessage', () => {
   });
 
   it('never shows a blank message for an Error without text', () => {
-    expect(getErrorMessage(new Error(''))).toBe('Something went wrong');
-    expect(getErrorMessage(new Error('  '))).toBe('Something went wrong');
+    expect(getErrorMessage(new Error(''))).toBe('Something went wrong.');
+    expect(getErrorMessage(new Error('  '))).toBe('Something went wrong.');
   });
 
   it('uses the message of a plain Error', () => {
@@ -237,7 +237,7 @@ describe('getErrorMessage', () => {
   });
 
   it('has a generic message for anything else', () => {
-    expect(getErrorMessage('boom')).toBe('Something went wrong');
-    expect(getErrorMessage(undefined)).toBe('Something went wrong');
+    expect(getErrorMessage('boom')).toBe('Something went wrong.');
+    expect(getErrorMessage(undefined)).toBe('Something went wrong.');
   });
 });

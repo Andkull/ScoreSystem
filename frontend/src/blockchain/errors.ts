@@ -17,30 +17,30 @@ const customErrorMessages: {
     nowMs: number,
   ) => string;
 } = {
-  NotAdmin: () => "Only the admin can do this",
-  NotRegistered: () => "Register first to play, send points or claim a T-shirt",
-  AlreadyRegistered: () => "You're already registered",
-  InvalidGuess: () => "Pick a number from 1 to 3",
+  NotAdmin: () => "Only the admin can do this.",
+  NotRegistered: () => "Register in your profile first.",
+  AlreadyRegistered: () => "You're already registered.",
+  InvalidGuess: () => "Pick a number between 1 and 3.",
   CooldownActive: ([nextPlayAt], nowMs) => cooldownMessage(nextPlayAt, nowMs),
-  ReceiverNotMember: () => "That address isn't a registered member",
+  ReceiverNotMember: () => "This address isn't a registered member.",
   InsufficientPoints: ([have, need]) =>
-    `You need ${need} points but have ${have}`,
-  TshirtAlreadyClaimed: () => "You've already claimed your T-shirt",
-  ZeroAmount: () => "Enter an amount greater than zero",
-  SelfTransfer: () => "You can't send points to yourself",
+    `You need ${need} points but have ${have}.`,
+  TshirtAlreadyClaimed: () => "You've already claimed your T-shirt.",
+  ZeroAmount: () => "Enter a whole number of points greater than 0.",
+  SelfTransfer: () => "You can't send points to yourself.",
 };
 
 function cooldownMessage(nextPlayAt: bigint, nowMs: number): string {
   const secondsLeft = Number(nextPlayAt) - Math.floor(nowMs / 1000);
-  if (secondsLeft <= 0) return "Your cooldown has just ended, try again";
-  if (secondsLeft < 60) return "You can play again in less than a minute";
+  if (secondsLeft <= 0) return "Your cooldown just ended. Try again.";
+  if (secondsLeft < 60) return "You can play again in less than a minute.";
   // Round up so the message never promises a play before it's allowed.
   const totalMinutes = Math.ceil(secondsLeft / 60);
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
-  return hours > 0
-    ? `You can play again in ${hours}h ${minutes}m`
-    : `You can play again in ${minutes}m`;
+  const left =
+    hours === 0 ? `${minutes}m` : minutes === 0 ? `${hours}h` : `${hours}h ${minutes}m`;
+  return `You can play again in ${left}.`;
 }
 
 // This guard is what makes the cast in revertMessage safe: it only admits
@@ -56,7 +56,9 @@ function argCount(name: ScoreSystemErrorName): number {
   return item && "inputs" in item ? item.inputs.length : 0;
 }
 
-const UNKNOWN_REVERT = "The contract rejected this transaction";
+// Also shown on the read path (usePlayerData), so it doesn't say "transaction".
+const UNKNOWN_REVERT =
+  "The contract returned an error this app doesn't recognize. Try refreshing the page.";
 
 function revertMessage(
   revert: ContractFunctionRevertedError,
@@ -99,10 +101,10 @@ export function getErrorMessage(error: unknown, nowMs = Date.now()): string {
       if (message !== undefined) return message;
     }
     if (error.walk((e) => e instanceof UserRejectedRequestError)) {
-      return "Transaction rejected in wallet";
+      return "Transaction rejected in wallet.";
     }
     return error.shortMessage;
   }
   if (error instanceof Error && error.message.trim()) return error.message;
-  return "Something went wrong";
+  return "Something went wrong.";
 }
