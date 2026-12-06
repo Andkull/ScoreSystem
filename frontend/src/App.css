@@ -274,23 +274,6 @@ code {
     margin-top: 0;
 }
 
-/* Narrow screens: the network stays visible, on its own row if need be */
-@media (max-width: 560px) {
-    .headerInner {
-        height: auto;
-        min-height: 68px;
-        padding-block: 10px;
-        flex-wrap: wrap;
-        gap: 10px;
-    }
-
-    .headerActions {
-        flex-wrap: wrap;
-        justify-content: flex-end;
-        margin-left: auto;
-    }
-}
-
 .avatar {
     display: inline-block;
     flex-shrink: 0;
@@ -1091,6 +1074,25 @@ button[aria-disabled='true'][aria-describedby$='-paused'] {
     .numberButtons button {
         flex: 1;
         width: auto;
+    }
+}
+
+/* Narrow screens: the network stays visible, on its own row if need be.
+   After the 520px block, so its padding shorthand doesn't undo this. */
+@media (max-width: 560px) {
+    .headerInner {
+        height: auto;
+        min-height: 68px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        flex-wrap: wrap;
+        gap: 10px;
+    }
+
+    .headerActions {
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        margin-left: auto;
     }
 }
 
