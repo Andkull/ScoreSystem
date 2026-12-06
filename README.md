@@ -2,13 +2,13 @@
 
 [![CI](https://github.com/Andkull/ScoreSystem/actions/workflows/test.yml/badge.svg)](https://github.com/Andkull/ScoreSystem/actions/workflows/test.yml)
 
-An on-chain daily guessing game. Players register, guess a number once every 24 hours to earn points, send points to other members, and redeem 50 points for an exclusive T-shirt. The rules live in a Solidity smart contract; a React frontend lets you play the whole game from the browser with MetaMask.
+An on-chain daily guessing game. Players register, guess a number once per cooldown (`COOLDOWN_TIME`, currently 24 hours) to earn points, send points to other members, and redeem 50 points for an exclusive T-shirt. The rules live in a Solidity smart contract; a React frontend lets you play the whole game from the browser with MetaMask.
 
 ![ScoreSystem frontend connected to a local chain](docs/screenshot.png)
 
 ## Features
 
-- **Daily game** – guess a number from 1 to 3; a correct guess earns the contract's `WIN_REWARD` (10 points). A live countdown shows when you can play again.
+- **Daily game** – guess a number from 1 to 3; a correct guess earns the contract's `WIN_REWARD` (currently 10 points). A live countdown shows when you can play again.
 - **Point transfers** – send points to any registered member, with the address, membership and balance checked as you type.
 - **Rewards** – a progress bar tracks your way to 50 points, then redeem them for a T-shirt (one per player).
 - **Admin panel** – shown only to the contract admin, for awarding members up to 50 points at a time.
