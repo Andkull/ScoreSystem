@@ -87,7 +87,7 @@ describe('App network guard', () => {
     render(<App />);
 
     expect(await screen.findByRole('region', { name: 'Wrong network' })).toBeInTheDocument();
-    expect(screen.getByText('Network: chain 1 (wrong network)')).toBeInTheDocument();
+    expect(screen.getByText('Network: Ethereum mainnet (wrong network)')).toBeInTheDocument();
     // aria-disabled, not disabled: the button keeps keyboard focus.
     expect(registerButton()).toHaveAttribute('aria-disabled', 'true');
     const reasonId = registerButton().getAttribute('aria-describedby');
@@ -121,6 +121,20 @@ describe('App network guard', () => {
 
     expect(screen.queryByRole('button', { name: /Switch to/ })).not.toBeInTheDocument();
     expect(screen.getByText(`Network: ${APP_NAME}`)).toHaveFocus();
+  });
+
+  it("doesn't move focus when the wallet switches while nothing has focus", async () => {
+    installWallet('0x1');
+    render(<App />);
+    await screen.findByRole('region', { name: 'Wrong network' });
+    // The user switched in the wallet extension while reading the page.
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(document.body).toHaveFocus();
+
+    act(() => emitChainChanged(APP_HEX));
+
+    expect(screen.queryByRole('region', { name: 'Wrong network' })).not.toBeInTheDocument();
+    expect(document.body).toHaveFocus();
   });
 
   it("doesn't move focus when the network changes while the user is elsewhere", async () => {

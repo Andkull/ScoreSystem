@@ -19,7 +19,7 @@ describe('NetworkBanner', () => {
   it('is a labelled region that names both networks in text', () => {
     renderBanner();
     const region = screen.getByRole('region', { name: 'Wrong network' });
-    expect(region).toHaveTextContent('Your wallet is on chain 1');
+    expect(region).toHaveTextContent('Your wallet is on Ethereum mainnet');
     expect(region).toHaveTextContent(
       `ScoreSystem runs on ${APP_NAME} (chain ${chainConfig.chainId})`,
     );
@@ -42,6 +42,18 @@ describe('NetworkBanner', () => {
     expect(button).toBeEnabled();
     await userEvent.click(button);
     expect(onSwitch).not.toHaveBeenCalled();
+  });
+
+  it('announces where to confirm while the wallet prompt is open', () => {
+    renderBanner({ switching: true });
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Confirm the network switch in your wallet.',
+    );
+  });
+
+  it('announces nothing extra before the button is pressed', () => {
+    renderBanner();
+    expect(screen.queryByText('Confirm the network switch in your wallet.')).not.toBeInTheDocument();
   });
 
   it('shows a cancelled switch as status, with the button usable again', () => {

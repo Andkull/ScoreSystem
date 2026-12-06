@@ -215,6 +215,11 @@ code {
     width: 7px;
     height: 7px;
     border-radius: 50%;
+    background: var(--muted);
+}
+
+/* Green only once the wallet confirms the app's chain */
+.networkPill.ok .networkDot {
     background: var(--success);
 }
 
@@ -644,9 +649,11 @@ button[aria-disabled='true'] {
     box-shadow: none;
 }
 
-/* Sending paused while a write is unconfirmed: nothing is running, so it
-   reads as unavailable (the button names the paused hint, useTransaction) */
-button[aria-disabled='true'][aria-describedby$='-paused'] {
+/* Sending paused while a write is unconfirmed, or on the wrong network:
+   nothing is running, so it reads as unavailable (the button names the
+   paused hint last, or the wrong-network hint; useTransaction, writeGate) */
+button[aria-disabled='true'][aria-describedby$='-paused'],
+button[aria-disabled='true'][aria-describedby~='wrong-network-hint'] {
     cursor: not-allowed;
 }
 
@@ -1052,6 +1059,19 @@ button[aria-disabled='true'][aria-describedby$='-paused'] {
 @media (max-width: 520px) {
     .headerInner {
         padding: 0 16px;
+    }
+
+    .networkBannerInner {
+        padding: 12px 16px;
+    }
+
+    .networkBannerNotice {
+        padding: 0 16px 12px;
+    }
+
+    /* Optional copy: keeps the banner short on a phone */
+    .networkBannerAside {
+        display: none;
     }
 
     .logoSubtitle {

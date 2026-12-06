@@ -21,10 +21,13 @@ type HeaderProps = {
 };
 
 // Always in text, not color alone. Before the wallet answers (or without
-// one) the app reads from its own chain, so that is the network in use.
+// one) the app reads from its own chain, so that is the network in use. A
+// wallet whose chain can't be read is on an unknown network, not the app's.
 function networkLabel(network: NetworkState | undefined) {
   const chainId = network?.chainId;
-  if (chainId === undefined) return `Network: ${chainConfig.chain.name}`;
+  if (chainId === undefined) {
+    return network?.chainUnknown ? 'Network: unknown' : `Network: ${chainConfig.chain.name}`;
+  }
   return network?.wrongChain
     ? `Network: ${networkName(chainId)} (wrong network)`
     : `Network: ${networkName(chainId)}`;
@@ -39,20 +42,27 @@ export function HeaderComponent({
 }: HeaderProps) {
   const handleConnect = () => void onConnect();
   const pillRef = useRef<HTMLSpanElement>(null);
-  const wasWrong = useRef(network?.wrongChain ?? false);
+  // Set by the banner if its Switch button had focus as it went away.
+  const switchFocusRef = useRef(false);
 
   // After a successful switch the banner (and its focused Switch button)
   // goes away: put focus on the network label, which now names the right
-  // network, rather than letting it drop to the page. Only if it was lost.
+  // network, rather than letting it drop to the page. Not when the user
+  // switched in the wallet while focus was elsewhere, or nowhere.
   const wrongChain = network?.wrongChain ?? false;
   useLayoutEffect(() => {
-    const leftWrongChain = wasWrong.current && !wrongChain;
-    wasWrong.current = wrongChain;
+    if (wrongChain || !switchFocusRef.current) return;
+    switchFocusRef.current = false;
     const active = document.activeElement;
-    if (leftWrongChain && (!active || active === document.body)) {
-      pillRef.current?.focus();
-    }
+    if (!active || active === document.body) pillRef.current?.focus();
   }, [wrongChain]);
+
+  // Green only once the wallet confirms the app's chain.
+  const pillState = wrongChain
+    ? ' wrong'
+    : network?.chainId === chainConfig.chainId
+      ? ' ok'
+      : '';
 
   return (
     <header className='header'>
@@ -69,7 +79,8 @@ export function HeaderComponent({
           <span
             ref={pillRef}
             tabIndex={-1}
-            className={`networkPill${network?.wrongChain ? ' wrong' : ''}`}
+            role='status'
+            className={`networkPill${pillState}`}
             title={`This app runs on ${chainConfig.chain.name} (chain ${chainConfig.chainId})`}
           >
             <span className='networkDot' aria-hidden='true' />
@@ -129,6 +140,7 @@ export function HeaderComponent({
           switching={network.switching}
           notice={network.notice}
           onSwitch={network.switchNetwork}
+          switchFocusRef={switchFocusRef}
         />
       )}
     </header>

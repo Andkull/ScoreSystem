@@ -1,8 +1,9 @@
 import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import { ReceiptUnavailableError } from '../blockchain/txErrors';
 import { useTransaction } from './useTransaction';
-import { WriteGateContext, type WriteGate } from './writeGate';
+import { WRONG_NETWORK_HINT_ID, WriteGateContext, type WriteGate } from './writeGate';
 
 vi.mock('../blockchain/contractFunctions', () => ({
   findTransactionReceipt: vi.fn(),
@@ -58,5 +59,34 @@ describe('useTransaction with a write gate', () => {
     rerender();
     expect(result.current.canRun).toBe(true);
     expect(result.current.sendDescription).toBeUndefined();
+  });
+
+  it('names the paused hint last when the gate closes over an unconfirmed write', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    let gate: WriteGate = { blocked: false };
+    const { result, rerender } = renderHook(() => useTransaction<string>(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <WriteGateContext value={gate}>{children}</WriteGateContext>
+      ),
+    });
+    // Sent, but its receipt couldn't be fetched: unconfirmed.
+    const hash = `0x${'ab'.repeat(32)}` as const;
+    await act(async () => {
+      await result.current.run(async ({ onSubmitted }) => {
+        onSubmitted(hash);
+        throw new ReceiptUnavailableError(hash, new Error('timeout'));
+      });
+    });
+    expect(result.current.status.phase).toBe('unconfirmed');
+
+    gate = { blocked: true, reasonId: WRONG_NETWORK_HINT_ID };
+    rerender();
+
+    // App.css matches the paused button by the id suffix ($='-paused'), so
+    // that id has to come last.
+    expect(result.current.sendDescription).toBe(
+      `${WRONG_NETWORK_HINT_ID} ${result.current.pausedHintId}`,
+    );
+    expect(result.current.sendDescription).toMatch(/-paused$/);
   });
 });

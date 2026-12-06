@@ -240,3 +240,12 @@ export function getSwitchNotice(error: unknown, appNetwork: string): WalletNotic
     text: `Couldn't switch networks: ${getErrorMessage(error)}`,
   };
 }
+
+// The wallet approved the switch but is still on another network, or wouldn't
+// say which: the banner stays, with this next to the button.
+export function getSwitchUnconfirmedNotice(appNetwork: string): WalletNotice {
+  return {
+    tone: "error",
+    text: `Your wallet didn't switch networks. Try again, or switch to ${appNetwork} in your wallet.`,
+  };
+}

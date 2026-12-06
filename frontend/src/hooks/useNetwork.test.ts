@@ -46,7 +46,7 @@ function chainChangedHandler() {
   const call = vi
     .mocked(window.ethereum!.on)
     .mock.calls.find(([event]) => event === 'chainChanged');
-  return call![1] as (chainId: string) => void;
+  return call![1] as (chainId: unknown) => void;
 }
 
 describe('useNetwork', () => {
@@ -72,6 +72,8 @@ describe('useNetwork', () => {
     const { result } = renderHook(() => useNetwork());
     expect(result.current.chainId).toBeUndefined();
     expect(result.current.wrongChain).toBe(false);
+    // No wallet isn't an unreadable one.
+    expect(result.current.chainUnknown).toBe(false);
   });
 
   it('logs a failed chain read and stays unknown', async () => {
@@ -87,14 +89,62 @@ describe('useNetwork', () => {
       expect(consoleError).toHaveBeenCalledWith('Could not read the wallet network', failure),
     );
     expect(result.current.chainId).toBeUndefined();
+    // Unknown, not wrong: writes stay open (viem checks the chain on send).
     expect(result.current.wrongChain).toBe(false);
+    await waitFor(() => expect(result.current.chainUnknown).toBe(true));
   });
 
-  it('ignores a chain id that is not hex', async () => {
+  it('ignores a chain id that is not hex, and says the network is unknown', async () => {
     installWallet('not-a-chain');
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { result } = renderHook(() => useNetwork());
-    await waitFor(() => expect(window.ethereum!.request).toHaveBeenCalled());
+    await waitFor(() => expect(result.current.chainUnknown).toBe(true));
     expect(result.current.chainId).toBeUndefined();
+    expect(result.current.wrongChain).toBe(false);
+    expect(consoleWarn).toHaveBeenCalled();
+  });
+
+  it('is known again once the wallet reports a readable chain', async () => {
+    installWallet('not-a-chain');
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { result } = renderHook(() => useNetwork());
+    await waitFor(() => expect(result.current.chainUnknown).toBe(true));
+
+    act(() => chainChangedHandler()(MAINNET_HEX));
+    expect(result.current.chainUnknown).toBe(false);
+    expect(result.current.wrongChain).toBe(true);
+  });
+
+  it('keeps the last chain when chainChanged sends something unreadable', async () => {
+    installWallet(MAINNET_HEX);
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { result } = renderHook(() => useNetwork());
+    await waitFor(() => expect(result.current.wrongChain).toBe(true));
+
+    act(() => chainChangedHandler()('garbage'));
+    act(() => chainChangedHandler()(undefined));
+
+    // Still gated: an unreadable event must not open the write gate.
+    expect(result.current.chainId).toBe(1);
+    expect(result.current.wrongChain).toBe(true);
+    expect(consoleWarn).toHaveBeenCalledWith(expect.any(String), 'garbage');
+  });
+
+  it("doesn't let an unreadable chainChanged discard a slower first read", async () => {
+    let finishRead: (hex: string) => void = () => {};
+    installWallet(APP_HEX, {
+      eth_chainId: () =>
+        new Promise((resolve) => {
+          finishRead = resolve;
+        }),
+    });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { result } = renderHook(() => useNetwork());
+
+    act(() => chainChangedHandler()('garbage'));
+    await act(async () => finishRead(MAINNET_HEX));
+
+    expect(result.current.chainId).toBe(1);
   });
 
   it('follows chainChanged from the wallet', async () => {
@@ -212,6 +262,140 @@ describe('useNetwork', () => {
         rpcUrls: [chainConfig.rpcUrl],
       }),
     ]);
+    expect(result.current.wrongChain).toBe(false);
+    expect(result.current.notice).toBeUndefined();
+  });
+
+  it("adds the chain when MetaMask wraps the 4902 (-32603 with data.originalError)", async () => {
+    let known = false;
+    const wallet = installWallet(MAINNET_HEX, {
+      wallet_switchEthereumChain: () => {
+        if (!known) {
+          throw Object.assign(rpcError(-32603, 'Unrecognized chain ID'), {
+            data: { originalError: { code: 4902, message: 'Unrecognized chain ID' } },
+          });
+        }
+        wallet.setCurrent(APP_HEX);
+        return null;
+      },
+      wallet_addEthereumChain: () => {
+        known = true;
+        return null;
+      },
+    });
+    const { result } = renderHook(() => useNetwork());
+    await waitFor(() => expect(result.current.wrongChain).toBe(true));
+
+    await act(() => result.current.switchNetwork());
+
+    expect(wallet.methods()).toContain('wallet_addEthereumChain');
+    expect(result.current.wrongChain).toBe(false);
+    expect(result.current.notice).toBeUndefined();
+  });
+
+  it("says so when the wallet approves the switch but stays on the old chain", async () => {
+    // Approves, but `current` never moves.
+    installWallet(MAINNET_HEX, { wallet_switchEthereumChain: () => null });
+    const { result } = renderHook(() => useNetwork());
+    await waitFor(() => expect(result.current.wrongChain).toBe(true));
+
+    await act(() => result.current.switchNetwork());
+
+    expect(result.current.wrongChain).toBe(true);
+    expect(result.current.switching).toBe(false);
+    expect(result.current.notice).toEqual({
+      tone: 'error',
+      text: `Your wallet didn't switch networks. Try again, or switch to ${chainConfig.chain.name} in your wallet.`,
+    });
+  });
+
+  it("says so when the chain can't be read back after switching", async () => {
+    let reads = 0;
+    const failure = rpcError(-32000, 'read failed');
+    installWallet(MAINNET_HEX, {
+      eth_chainId: () => {
+        reads += 1;
+        if (reads > 1) throw failure;
+        return MAINNET_HEX;
+      },
+      wallet_switchEthereumChain: () => null,
+    });
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { result } = renderHook(() => useNetwork());
+    await waitFor(() => expect(result.current.wrongChain).toBe(true));
+
+    await act(() => result.current.switchNetwork());
+
+    expect(result.current.notice?.text).toMatch(/^Your wallet didn't switch networks/);
+    expect(result.current.switching).toBe(false);
+    expect(consoleError).toHaveBeenCalledWith(
+      'Could not read the wallet network after switching',
+      expect.anything(),
+    );
+  });
+
+  it('stays switching until the chain has been read back', async () => {
+    let reads = 0;
+    let finishReadBack: (hex: string) => void = () => {};
+    installWallet(MAINNET_HEX, {
+      eth_chainId: () => {
+        reads += 1;
+        if (reads === 1) return MAINNET_HEX;
+        return new Promise((resolve) => {
+          finishReadBack = resolve;
+        });
+      },
+      wallet_switchEthereumChain: () => null,
+    });
+    const { result } = renderHook(() => useNetwork());
+    await waitFor(() => expect(result.current.wrongChain).toBe(true));
+
+    let done: Promise<void> = Promise.resolve();
+    act(() => {
+      done = result.current.switchNetwork();
+    });
+    await waitFor(() => expect(reads).toBe(2));
+    expect(result.current.switching).toBe(true);
+
+    await act(async () => {
+      finishReadBack(APP_HEX);
+      await done;
+    });
+    expect(result.current.switching).toBe(false);
+    expect(result.current.chainId).toBe(APP_CHAIN);
+    expect(result.current.notice).toBeUndefined();
+  });
+
+  it('lets a chainChanged heard during the switch win over the read-back', async () => {
+    let reads = 0;
+    let finishReadBack: (hex: string) => void = () => {};
+    installWallet(MAINNET_HEX, {
+      eth_chainId: () => {
+        reads += 1;
+        if (reads === 1) return MAINNET_HEX;
+        return new Promise((resolve) => {
+          finishReadBack = resolve;
+        });
+      },
+      wallet_switchEthereumChain: () => null,
+    });
+    const { result } = renderHook(() => useNetwork());
+    await waitFor(() => expect(result.current.wrongChain).toBe(true));
+
+    let done: Promise<void> = Promise.resolve();
+    act(() => {
+      done = result.current.switchNetwork();
+    });
+    await waitFor(() => expect(reads).toBe(2));
+
+    // The wallet reports the app chain; the read-back, older news, says not.
+    act(() => chainChangedHandler()(APP_HEX));
+    await act(async () => {
+      finishReadBack(MAINNET_HEX);
+      await done;
+    });
+
+    expect(result.current.chainId).toBe(APP_CHAIN);
     expect(result.current.wrongChain).toBe(false);
     expect(result.current.notice).toBeUndefined();
   });
