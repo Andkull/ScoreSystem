@@ -1,7 +1,10 @@
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { UserRejectedRequestError } from 'viem';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { connectWallet } from '../blockchain/contractFunctions';
+import { UserFacingError } from '../blockchain/errors';
+import { HeaderComponent } from '../components/header/HeaderComponent';
 import { useWallet } from './useWallet';
 
 vi.mock('../blockchain/contractFunctions', () => ({ connectWallet: vi.fn() }));
@@ -105,7 +108,7 @@ describe('useWallet', () => {
   });
 
   it('shows and logs any other connect failure', async () => {
-    const failure = new Error('No wallet account connected');
+    const failure = new UserFacingError('No wallet account connected');
     vi.mocked(connectWallet).mockRejectedValue(failure);
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { result } = renderHook(() => useWallet());
@@ -134,6 +137,78 @@ describe('useWallet', () => {
     expect(result.current.address).toBe(ACCOUNT);
   });
 
+  it("doesn't let a slow account restore overwrite a connect", async () => {
+    let finishRestore: (accounts: string[]) => void = () => {};
+    installWallet(
+      () =>
+        new Promise((resolve) => {
+          finishRestore = resolve;
+        }),
+    );
+    vi.mocked(connectWallet).mockResolvedValue(ACCOUNT);
+    const { result } = renderHook(() => useWallet());
+
+    await act(() => result.current.connect());
+    await act(async () => {
+      finishRestore([]);
+    });
+
+    expect(result.current.address).toBe(ACCOUNT);
+  });
+
+  it("doesn't report a restore failure that arrives after a connect", async () => {
+    let failRestore: (error: Error) => void = () => {};
+    installWallet(
+      () =>
+        new Promise((_, reject) => {
+          failRestore = reject;
+        }),
+    );
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(connectWallet).mockResolvedValue(ACCOUNT);
+    const { result } = renderHook(() => useWallet());
+
+    await act(() => result.current.connect());
+    await act(async () => {
+      failRestore(new Error('late'));
+    });
+
+    expect(result.current.notice).toBeUndefined();
+    expect(result.current.address).toBe(ACCOUNT);
+  });
+
+  it('follows account changes made in the wallet, clearing an old notice', async () => {
+    installWallet(async () => {
+      throw new Error('restore failed');
+    });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { result } = renderHook(() => useWallet());
+    await waitFor(() => expect(result.current.notice).toBeDefined());
+    const on = vi.mocked(window.ethereum!.on);
+    const handler = on.mock.calls[0]![1] as (accounts: string[]) => void;
+
+    act(() => handler([ACCOUNT]));
+    expect(result.current.address).toBe(ACCOUNT);
+    expect(result.current.notice).toBeUndefined();
+
+    // Disconnected in the wallet.
+    act(() => handler([]));
+    expect(result.current.address).toBeUndefined();
+  });
+
+  it('stops listening for account changes on unmount', () => {
+    const { unmount } = renderHook(() => useWallet());
+    const provider = window.ethereum!;
+    const handler = vi.mocked(provider.on).mock.calls[0]![1];
+
+    unmount();
+
+    expect(provider.removeListener).toHaveBeenCalledWith(
+      'accountsChanged',
+      handler,
+    );
+  });
+
   it('explains a missing wallet instead of trying to connect', async () => {
     delete window.ethereum;
     const { result } = renderHook(() => useWallet());
@@ -145,5 +220,57 @@ describe('useWallet', () => {
       text: 'No wallet extension found. Install MetaMask, then try again.',
     });
     expect(connectWallet).not.toHaveBeenCalled();
+  });
+});
+
+// The header and the real hook together, as App wires them.
+function WalletHeader() {
+  const { address, connecting, notice, connect } = useWallet();
+  return (
+    <HeaderComponent
+      address={address}
+      connecting={connecting}
+      notice={notice}
+      onConnect={connect}
+    />
+  );
+}
+
+describe('HeaderComponent with useWallet', () => {
+  afterEach(() => {
+    delete window.ethereum;
+  });
+
+  it('explains a missing wallet inline, never with a browser alert', async () => {
+    delete window.ethereum;
+    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    render(<WalletHeader />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'No Wallet Found' }));
+
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'No wallet extension found',
+    );
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it('shows a rejected prompt calmly and leaves the button usable', async () => {
+    window.ethereum = {
+      request: async () => [],
+      on: vi.fn(),
+      removeListener: vi.fn(),
+    } as unknown as typeof window.ethereum;
+    vi.mocked(connectWallet).mockRejectedValue(
+      new UserRejectedRequestError(new Error('User denied')),
+    );
+    render(<WalletHeader />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Connect Wallet' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Connection cancelled',
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Connect Wallet' })).toBeEnabled();
   });
 });

@@ -19,6 +19,8 @@ export function HeaderComponent({
   notice,
   onConnect,
 }: HeaderProps) {
+  const handleConnect = () => void onConnect();
+
   return (
     <header className='header'>
       <div className='headerInner'>
@@ -33,7 +35,7 @@ export function HeaderComponent({
         {address ? (
           <button
             className='walletButton connected'
-            onClick={onConnect}
+            onClick={handleConnect}
             disabled={connecting}
             title={address}
           >
@@ -43,7 +45,7 @@ export function HeaderComponent({
         ) : (
           <button
             className={`walletButton ${hasWallet() ? '' : 'noWallet'}`}
-            onClick={onConnect}
+            onClick={handleConnect}
             disabled={connecting}
           >
             {connecting ? (

@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { UserFacingError } from '../blockchain/errors';
 import { useTransaction } from './useTransaction';
 
 // A promise the test resolves by hand, to observe in-between states.
@@ -57,7 +58,7 @@ describe('useTransaction', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { result } = renderHook(() => useTransaction());
     const refresh = vi.fn(async () => {});
-    const failure = new Error('Connect your wallet first');
+    const failure = new UserFacingError('Connect your wallet first');
 
     let outcome: unknown = 'not set';
     await act(async () => {
@@ -78,7 +79,7 @@ describe('useTransaction', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { result } = renderHook(() => useTransaction());
 
-    const failure = new Error('first failure');
+    const failure = new UserFacingError('first failure');
     await act(async () => {
       await result.current.run(async () => {
         throw failure;

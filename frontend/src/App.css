@@ -493,6 +493,21 @@ button:disabled {
     margin-top: 6px;
 }
 
+.retryRow {
+    margin-top: 10px;
+}
+
+/* Busy but still focusable (see RetryButton): look like :disabled */
+.secondaryButton[aria-disabled='true'] {
+    cursor: not-allowed;
+    opacity: 0.4;
+}
+
+/* Focus lands here after a successful retry; it's a landmark, not a control */
+.main:focus {
+    outline: none;
+}
+
 .txSuccess {
     margin-top: 14px;
     font-size: 13px;

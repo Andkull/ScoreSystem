@@ -49,10 +49,10 @@ The app reads three variables at build time. With none set, `npm run dev` talks 
 | Variable | Default | Rule |
 | --- | --- | --- |
 | `VITE_CHAIN_ID` | `31337` (Anvil) | `31337` or `11155111` (Sepolia) |
-| `VITE_RPC_URL` | `http://127.0.0.1:8545` | `http://` or `https://` URL, no username or password |
+| `VITE_RPC_URL` | `http://127.0.0.1:8545` | `http://` or `https://` URL, no username, password or API key (it ships in the public bundle) |
 | `VITE_CONTRACT_ADDRESS` | `0x5FbDB2315678afecb367f032d93F642f64180aa3` | 20-byte address; if mixed-case, with a valid checksum |
 
-Copy `.env.example` to `.env.local` and edit it. After a deploy, the address is in `contracts/deployments/<chainId>.json` (see [contracts/README.md](../contracts/README.md#deployment-file)). `src/blockchain/config.ts` validates the values when the dev server starts or the build runs, and stops with an error naming each bad variable. The defaults live in `vite.config.ts`; tests always use them and ignore local env files. Everything here ends up in the browser bundle, so never put a secret in it, including an API key in the RPC URL.
+Copy `.env.example` to `.env.local` and edit it. After a deploy, the address is in `contracts/deployments/<chainId>.json` (see [contracts/README.md](../contracts/README.md#deployment-file)). `src/blockchain/config.ts` validates the values when the dev server starts or the build runs, and stops with an error naming each bad variable. The defaults live in `vite.config.ts`; tests always use them and ignore local env files. Everything here ends up in the browser bundle, so never put a secret in it, including an API key in the RPC URL. The RPC URL is compiled into the public JavaScript, and the app may also show it in the browser console (failed reads are logged with viem's full error), so treat it as public: use a keyless endpoint or one restricted by origin.
 
 ## Regenerating the ABI
 

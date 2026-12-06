@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import { isAddressEqual, type Address } from 'viem';
 import { anvil } from 'viem/chains';
 import { chainConfig } from '../../blockchain/chainConfig';
@@ -35,15 +36,44 @@ function unreachableHint() {
       text: 'Check your connection, then retry.',
     };
   }
-  const host = new URL(chainConfig.rpcUrl).host;
+  // Validated at build time, but rendering must never throw over a hint.
+  let where = 'Nothing answered.';
+  try {
+    where = `Nothing answered at ${new URL(chainConfig.rpcUrl).host}.`;
+  } catch {
+    // Keep the generic wording.
+  }
   return {
     title: "Can't reach the local chain",
-    text: `Nothing answered at ${host}. Start Anvil (or check it's still running), then retry.`,
+    text: `${where} Start Anvil (or check it's still running), then retry.`,
   };
 }
 
+type RetryButtonProps = {
+  busy: boolean;
+  onRetry: () => void;
+};
+
+// aria-disabled rather than disabled while busy, so keyboard focus stays on
+// the button instead of dropping to the page.
+function RetryButton({ busy, onRetry }: RetryButtonProps) {
+  return (
+    <button
+      type='button'
+      className='secondaryButton'
+      aria-disabled={busy || undefined}
+      onClick={() => {
+        if (!busy) onRetry();
+      }}
+    >
+      {busy && <span className='spinner' aria-hidden='true' />}
+      {busy ? 'Retrying...' : 'Retry'}
+    </button>
+  );
+}
+
 type ChainAlertProps = {
-  error: { unreachable: boolean; message: string };
+  error: { unreachable: boolean; message: string; attempt: number };
   retrying: boolean;
   onRetry: () => void;
 };
@@ -56,20 +86,13 @@ function ChainAlert({ error, retrying, onRetry }: ChainAlertProps) {
     : { title: "Couldn't load the game settings", text: error.message };
   return (
     <section className='card chainAlert' aria-labelledby='chainAlert-title'>
-      {/* Appears once, when the read fails; a retry that fails again keeps it. */}
-      <div role='alert'>
+      {/* Keyed on the attempt: a retry that fails again mounts a new alert,
+          which screen readers announce again. */}
+      <div role='alert' key={error.attempt}>
         <h2 id='chainAlert-title'>{title}</h2>
         <p className='txError'>{text}</p>
       </div>
-      <button
-        type='button'
-        className='secondaryButton'
-        disabled={retrying}
-        onClick={onRetry}
-      >
-        {retrying && <span className='spinner' aria-hidden='true' />}
-        {retrying ? 'Retrying...' : 'Retry'}
-      </button>
+      <RetryButton busy={retrying} onRetry={onRetry} />
     </section>
   );
 }
@@ -83,6 +106,34 @@ export function BodyComponent({ address }: BodyProps) {
   } = useGameConfig();
   const { player, error: playerError, refresh } = usePlayerData(address);
   const registerTx = useTransaction();
+  const [playerRetrying, setPlayerRetrying] = useState(false);
+
+  // After a successful retry its button disappears with the error, and focus
+  // would fall to <body>; put it on the page content instead.
+  const mainRef = useRef<HTMLElement>(null);
+  const retried = useRef(false);
+  const failing = Boolean(configError || playerError);
+  useEffect(() => {
+    if (failing || !retried.current) return;
+    retried.current = false;
+    const active = document.activeElement;
+    if (active === null || active === document.body) mainRef.current?.focus();
+  }, [failing]);
+
+  function handleRetry() {
+    retried.current = true;
+    void retry();
+  }
+
+  async function handlePlayerRetry() {
+    retried.current = true;
+    setPlayerRetrying(true);
+    try {
+      await refresh();
+    } finally {
+      setPlayerRetrying(false);
+    }
+  }
 
   const score = player?.score ?? 0n;
   const registered = player?.registered ?? false;
@@ -104,12 +155,12 @@ export function BodyComponent({ address }: BodyProps) {
   }
 
   return (
-    <main className='main'>
+    <main className='main' ref={mainRef} tabIndex={-1}>
       {configError && (
         <ChainAlert
           error={configError}
           retrying={retrying}
-          onRetry={() => void retry()}
+          onRetry={handleRetry}
         />
       )}
 
@@ -194,7 +245,20 @@ export function BodyComponent({ address }: BodyProps) {
 
           {registerTx.error && <p className='txError'>{registerTx.error}</p>}
           {playerError && (
-            <p className='txError'>Could not load player data: {playerError}</p>
+            <>
+              <p className='txError'>Could not load player data: {playerError}</p>
+              {/* Nothing refetches a failed read by itself (no polling or
+                  refetch on focus). With the config failing too, the
+                  page-level Retry above covers this read. */}
+              {!configError && (
+                <div className='retryRow'>
+                  <RetryButton
+                    busy={playerRetrying}
+                    onRetry={() => void handlePlayerRetry()}
+                  />
+                </div>
+              )}
+            </>
           )}
         </div>
 

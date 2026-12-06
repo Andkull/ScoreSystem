@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { HttpRequestError } from 'viem';
+import { BaseError, HttpRequestError } from 'viem';
 import { describe, expect, it, vi } from 'vitest';
 import { getGameConfig } from '../blockchain/contractFunctions';
 import { createQueryWrapper } from '../test/queryWrapper';
@@ -65,7 +65,7 @@ describe('useGameConfig', () => {
   });
 
   it('reports a failed read in plain words', async () => {
-    vi.mocked(getGameConfig).mockRejectedValue(new Error('owner() reverted'));
+    vi.mocked(getGameConfig).mockRejectedValue(new BaseError('owner() reverted'));
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { wrapper } = createQueryWrapper();
 
@@ -75,6 +75,7 @@ describe('useGameConfig', () => {
       expect(result.current.error).toEqual({
         unreachable: false,
         message: 'owner() reverted',
+        attempt: 1,
       }),
     );
     vi.mocked(console.error).mockRestore();
@@ -134,5 +135,63 @@ describe('useGameConfig', () => {
 
     expect(playerRead).toHaveBeenCalledOnce();
     vi.mocked(console.error).mockRestore();
+  });
+
+  // The page keys its alert on this, so a retry that fails again is
+  // announced again instead of changing nothing.
+  it('counts each failed attempt', async () => {
+    vi.mocked(getGameConfig).mockRejectedValue(nodeDown());
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { wrapper } = createQueryWrapper();
+
+    const { result } = renderHook(() => useGameConfig(), { wrapper });
+    await waitFor(() => expect(result.current.error?.attempt).toBe(1));
+
+    await act(() => result.current.retry());
+
+    await waitFor(() => expect(result.current.error?.attempt).toBe(2));
+    vi.mocked(console.error).mockRestore();
+  });
+
+  // A click while a fetch is in flight (e.g. the client's own retry) must
+  // wait for that fetch rather than match nothing and resolve at once.
+  it('makes a retry pressed mid-fetch wait for that fetch', async () => {
+    let finish: (config: typeof CONFIG) => void = () => {};
+    vi.mocked(getGameConfig)
+      .mockRejectedValueOnce(nodeDown())
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      );
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { wrapper } = createQueryWrapper();
+
+    const { result } = renderHook(() => useGameConfig(), { wrapper });
+    await waitFor(() => expect(result.current.error).toBeDefined());
+
+    let first: Promise<void> = Promise.resolve();
+    act(() => {
+      first = result.current.retry();
+    });
+    await waitFor(() => expect(result.current.retrying).toBe(true));
+    // The failure stays on screen while the retry runs (TanStack itself
+    // clears it, since this query never had data).
+    expect(result.current.error?.unreachable).toBe(true);
+    let secondDone = false;
+    const second = result.current.retry().then(() => {
+      secondDone = true;
+    });
+    await Promise.resolve();
+    expect(secondDone).toBe(false);
+
+    await act(async () => {
+      finish(CONFIG);
+      await Promise.all([first, second]);
+    });
+    // Both clicks shared one fetch.
+    expect(getGameConfig).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(result.current.config).toEqual(CONFIG));
+    expect(result.current.error).toBeUndefined();
   });
 });

@@ -55,15 +55,12 @@ describe('HeaderComponent', () => {
     );
   });
 
-  it('never uses a browser alert, even without a wallet', async () => {
+  // The missing-wallet message itself comes from useWallet; the integration
+  // test in useWallet.test.tsx covers it end to end.
+  it('still hands a click to the hook without a wallet', async () => {
     delete window.ethereum;
-    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
     const { onConnect } = renderHeader();
-
     await userEvent.click(screen.getByRole('button', { name: 'No Wallet Found' }));
-
-    expect(alert).not.toHaveBeenCalled();
-    // The hook explains the missing wallet inline.
     expect(onConnect).toHaveBeenCalledOnce();
   });
 

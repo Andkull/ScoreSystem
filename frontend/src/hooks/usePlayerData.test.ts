@@ -1,5 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import type { Address } from 'viem';
+import { BaseError, type Address } from 'viem';
 import { describe, expect, it, vi } from 'vitest';
 import type { PlayerData } from '../blockchain/contractFunctions';
 import { getPlayerData } from '../blockchain/contractFunctions';
@@ -51,7 +51,7 @@ describe('usePlayerData', () => {
 
   it('turns a failed read into a message', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const failure = new Error('Could not reach the node');
+    const failure = new BaseError('Could not reach the node');
     vi.mocked(getPlayerData).mockRejectedValue(failure);
     const { wrapper } = createQueryWrapper();
     const { result } = renderHook(() => usePlayerData(ALICE), { wrapper });
@@ -69,7 +69,7 @@ describe('usePlayerData', () => {
 
   it('drops the old data when a refresh fails, so nothing stale stays usable', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const failure = new Error('Could not reach the node');
+    const failure = new BaseError('Could not reach the node');
     vi.mocked(getPlayerData).mockResolvedValueOnce(player(10n));
     vi.mocked(getPlayerData).mockRejectedValueOnce(failure);
     const { wrapper } = createQueryWrapper();
@@ -80,6 +80,24 @@ describe('usePlayerData', () => {
 
     expect(result.current.player).toBeUndefined();
     expect(result.current.error).toBe('Could not reach the node');
+  });
+
+  // Nothing refetches a failed read by itself (no polling, no refetch on
+  // focus), so refresh is the recovery path the profile's Retry uses.
+  it('recovers from a failed read when refreshed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(getPlayerData).mockRejectedValueOnce(
+      new BaseError('Could not reach the node'),
+    );
+    vi.mocked(getPlayerData).mockResolvedValueOnce(player(12n));
+    const { wrapper } = createQueryWrapper();
+    const { result } = renderHook(() => usePlayerData(ALICE), { wrapper });
+    await waitFor(() => expect(result.current.error).toBeDefined());
+
+    await act(() => result.current.refresh());
+
+    expect(result.current.error).toBeUndefined();
+    expect(result.current.player?.score).toBe(12n);
   });
 
   it('does not refetch when the window regains focus', async () => {

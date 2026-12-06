@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Address } from "viem";
 import { connectWallet } from "../blockchain/contractFunctions";
 import { getConnectNotice, type WalletNotice } from "../blockchain/errors";
@@ -10,16 +10,25 @@ export function useWallet() {
   // What the last restore or connect attempt has to tell the user, if anything.
   const [notice, setNotice] = useState<WalletNotice>();
 
+  // Set once the user connects or switches accounts: a slower restore then
+  // has nothing to add and must not overwrite it.
+  const userActed = useRef(false);
+
   useEffect(() => {
     const provider = window.ethereum;
     if (!provider) return;
+    let ignore = false;
 
     // Restore an account the user already authorised, without prompting.
     provider
       .request({ method: "eth_accounts" })
-      .then((accounts) => setAddress(accounts[0]))
+      .then((accounts) => {
+        if (ignore || userActed.current) return;
+        setAddress(accounts[0]);
+      })
       .catch((error: unknown) => {
         console.error("Could not restore the wallet account", error);
+        if (ignore || userActed.current) return;
         setNotice({
           tone: "error",
           text: "Couldn't check your wallet for a connected account. Try connecting again.",
@@ -27,13 +36,16 @@ export function useWallet() {
       });
 
     const handleAccountsChanged = (accounts: Address[]) => {
+      userActed.current = true;
       setAddress(accounts[0]);
       // Connected from the wallet itself: an earlier failure no longer applies.
       if (accounts[0]) setNotice(undefined);
     };
     provider.on("accountsChanged", handleAccountsChanged);
-    return () =>
+    return () => {
+      ignore = true;
       provider.removeListener("accountsChanged", handleAccountsChanged);
+    };
   }, []);
 
   // Never throws: every outcome ends up in `address` or `notice`, and
@@ -46,6 +58,7 @@ export function useWallet() {
       });
       return;
     }
+    userActed.current = true;
     setNotice(undefined);
     setConnecting(true);
     try {

@@ -118,18 +118,33 @@ export function getErrorMessage(error: unknown, nowMs = Date.now()): string {
     }
     return error.shortMessage;
   }
-  if (error instanceof Error && error.message.trim()) return error.message;
+  // Only the app's own copy: any other Error's text (a bug, a library's
+  // internals) isn't written for users and may expose details.
+  if (error instanceof UserFacingError && error.message.trim()) {
+    return error.message;
+  }
   return "Something went wrong.";
+}
+
+// An error whose message is written for users and safe to show as is.
+// Throw it for the app's own failures (e.g. "Connect your wallet first").
+export class UserFacingError extends Error {
+  override name = "UserFacingError";
 }
 
 // True when the RPC node didn't answer at all (not running, wrong URL, or
 // too slow), as opposed to answering with an error. viem wraps the transport
 // error inside the contract call error, so look through the cause chain.
 export function isChainUnreachable(error: unknown): boolean {
-  return (
-    error instanceof BaseError &&
-    error.walk((e) => e instanceof HttpRequestError || e instanceof TimeoutError) !==
-      null
+  if (!(error instanceof BaseError)) return false;
+  return Boolean(
+    error.walk(
+      (e) =>
+        e instanceof TimeoutError ||
+        // viem also throws this for HTTP error statuses (401, 429, 502...):
+        // then a server did answer, so only a missing status means no answer.
+        (e instanceof HttpRequestError && e.status === undefined),
+    ),
   );
 }
 
