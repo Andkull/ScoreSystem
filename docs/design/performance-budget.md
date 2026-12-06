@@ -40,7 +40,7 @@ The check reads a chunk report that the build writes to `frontend/node_modules/.
 - **The scene pauses off screen.** Nothing is drawn while the slot is scrolled out of view.
 - **The still never downloads the 3D.** With reduced motion on, or without WebGL, `SceneMount` shows the still and the chunk is never requested.
 - **Failure shows the still.** If the chunk fails to download, the scene throws, or the browser takes the WebGL context away, the still takes its place and the game is unaffected. Each case is logged to the console once. The still then stays until the page is reloaded.
-- **One reduced-motion switch.** Every script-driven animation reads `useReducedMotion()` from `src/motion/`. CSS animations and transitions are stopped by the media rule at the end of `App.css`.
+- **One reduced-motion switch.** Every script-driven animation reads `useReducedMotion()` from `src/motion/`. CSS animations and transitions are stopped by `src/styles/reduced-motion.css`.
 - **Quality tiers.** `useQualityTier()` returns `still`, `lite` or `full`:
   - `still`: reduced motion, no WebGL, or WebGL only through a software renderer
   - `lite`: a touch screen, a viewport under 768 px, 4 GB of memory or less, or 4 cores or fewer

@@ -1,0 +1,39 @@
+/* Imported from styles/index.css, which fixes the cascade order. Do not import from TSX. */
+
+.cardHeader {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.cardTitle {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+}
+
+.cardIcon {
+    width: 38px;
+    height: 38px;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    border-radius: 11px;
+    background: var(--tint-soft);
+    color: var(--tint);
+}
+
+.cardLabel {
+    color: var(--tint);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1.2px;
+}
+
+@media (max-width: 520px) {
+    .cardHeader {
+        flex-wrap: wrap;
+    }
+}

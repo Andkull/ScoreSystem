@@ -1,0 +1,43 @@
+/* ---------- Base ---------- */
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+body {
+    min-width: 320px;
+    min-height: 100vh;
+    background:
+        radial-gradient(ellipse 60% 45% at 15% -5%, rgba(124, 108, 255, 0.16), transparent 70%),
+        radial-gradient(ellipse 50% 40% at 95% 10%, rgba(64, 140, 255, 0.10), transparent 70%),
+        var(--bg);
+    background-attachment: fixed;
+}
+
+#root {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+}
+
+button,
+input {
+    font: inherit;
+}
+
+button {
+    cursor: pointer;
+}
+
+button:focus-visible,
+input:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+code {
+    font-family: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace;
+    font-size: 0.95em;
+}

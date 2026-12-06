@@ -1,0 +1,77 @@
+/* Imported from styles/index.css, which fixes the cascade order. Do not import from TSX. */
+
+/* ---------- Reward ---------- */
+
+.rewardCard {
+    --tint: #f08bc3;
+    --tint-soft: rgba(240, 139, 195, 0.12);
+    display: flex;
+    flex-direction: column;
+    grid-column: 2;
+}
+
+.rewardCard.owned {
+    --tint: var(--success);
+    --tint-soft: var(--success-soft);
+    border-color: rgba(79, 214, 156, 0.3);
+}
+
+.rewardProgress {
+    margin-top: 20px;
+}
+
+.rewardProgressHeader {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 8px;
+    color: var(--muted);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+
+.rewardProgressHeader strong {
+    color: var(--text);
+}
+
+.rewardProgressBar {
+    height: 8px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--surface-raised);
+}
+
+.rewardProgressBar div {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #f08bc3, #9d8dff);
+    transition: width 0.5s ease;
+}
+
+.rewardBottom {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-top: auto;
+    padding-top: 20px;
+}
+
+.rewardBottom > span {
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.rewardBottom strong {
+    color: var(--text);
+}
+
+.rewardBottom button {
+    margin-top: 0;
+}
+
+@media (max-width: 860px) {
+    .rewardCard {
+        grid-column: auto;
+    }
+}

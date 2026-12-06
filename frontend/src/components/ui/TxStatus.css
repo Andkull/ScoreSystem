@@ -1,0 +1,32 @@
+/* Imported from styles/index.css, which fixes the cascade order. Do not import from TSX. */
+
+/* Takes focus when a write settles and its button went away: a visible
+   marker for keyboard users, none after a mouse click. */
+.txStatus:focus {
+    outline: none;
+}
+
+.txStatus:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 4px;
+    border-radius: var(--radius-sm);
+}
+
+.txHashLine {
+    margin-top: 4px;
+}
+
+/* Shows the short form; the full hash (visually hidden) is what is copied. */
+.txHash {
+    white-space: nowrap;
+    user-select: all;
+}
+
+.txHashShort {
+    user-select: none;
+}
+
+.txSuccess {
+    margin-top: 14px;
+    font-size: 13px;
+}

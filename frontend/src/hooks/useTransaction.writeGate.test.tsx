@@ -82,7 +82,7 @@ describe('useTransaction with a write gate', () => {
     gate = { blocked: true, reasonId: WRONG_NETWORK_HINT_ID };
     rerender();
 
-    // App.css matches the paused button by the id suffix ($='-paused'), so
+    // styles/shared.css matches the paused button by the id suffix ($='-paused'), so
     // that id has to come last.
     expect(result.current.sendDescription).toBe(
       `${WRONG_NETWORK_HINT_ID} ${result.current.pausedHintId}`,

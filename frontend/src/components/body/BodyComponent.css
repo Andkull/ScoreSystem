@@ -1,0 +1,260 @@
+/* Imported from styles/index.css, which fixes the cascade order. Do not import from TSX. */
+
+/* ---------- Layout ---------- */
+
+.main {
+    flex: 1;
+    width: 100%;
+    max-width: 1160px;
+    margin: 0 auto;
+    padding: 56px 24px 64px;
+}
+
+/* ---------- Hero ---------- */
+
+.hero {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 40px;
+    margin-bottom: 40px;
+}
+
+.eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    border: 1px solid rgba(124, 108, 255, 0.28);
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: #b3a9ff;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.eyebrowDot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--success);
+    box-shadow: 0 0 0 3px var(--success-soft);
+}
+
+.hero h1 {
+    margin-top: 18px;
+    font-size: clamp(38px, 6vw, 60px);
+    font-weight: 800;
+    line-height: 1.05;
+    letter-spacing: -1.8px;
+}
+
+.gradientText {
+    background: var(--accent-gradient);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+}
+
+.heroText {
+    max-width: 520px;
+    margin-top: 16px;
+    color: var(--muted);
+    font-size: 16px;
+    line-height: 1.65;
+}
+
+.scoreCard {
+    position: relative;
+    min-width: 220px;
+    padding: 26px 30px;
+    overflow: hidden;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg);
+    background:
+        radial-gradient(circle at 50% 0%, rgba(124, 108, 255, 0.22), transparent 70%),
+        var(--surface);
+    text-align: center;
+}
+
+.scoreLabel {
+    display: block;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+}
+
+.scoreCard strong {
+    display: block;
+    margin-top: 8px;
+    font-size: 52px;
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: -1.5px;
+    font-variant-numeric: tabular-nums;
+}
+
+.scoreCard small {
+    display: block;
+    margin-top: 6px;
+    color: #a99dff;
+    font-size: 13px;
+}
+
+.dashboard {
+    display: grid;
+    grid-template-columns: 1.35fr 1fr;
+    gap: 18px;
+}
+
+/* Page-level failure: the game config (and so the chain) couldn't be read */
+.chainAlert {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px 24px;
+    margin-bottom: 28px;
+    border-color: rgba(255, 123, 134, 0.35);
+}
+
+.chainAlert .txError {
+    margin-top: 6px;
+}
+
+.retryRow {
+    margin-top: 10px;
+}
+
+/* Focus lands here after a successful retry; it's a landmark, not a control */
+.main:focus {
+    outline: none;
+}
+
+/* ---------- Profile ---------- */
+
+.profileCard {
+    --tint: #6ea8ff;
+    --tint-soft: rgba(110, 168, 255, 0.13);
+}
+
+.statusPill {
+    padding: 5px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.statusPill.neutral {
+    background: var(--surface-raised);
+    color: var(--muted);
+}
+
+.statusPill.success {
+    background: var(--success-soft);
+    color: var(--success);
+}
+
+.statusPill.warning {
+    background: var(--warning-soft);
+    color: var(--warning);
+}
+
+.identity {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 20px;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--field);
+}
+
+.identity strong {
+    display: block;
+    font-size: 15px;
+    font-variant-numeric: tabular-nums;
+}
+
+.identity span {
+    display: block;
+    margin-top: 2px;
+    color: var(--subtle);
+    font-size: 12px;
+}
+
+.profileInfo {
+    margin-top: 14px;
+}
+
+.profileInfo div {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 2px;
+    border-bottom: 1px solid var(--border);
+    font-size: 14px;
+}
+
+.profileInfo div:last-child {
+    border-bottom: none;
+}
+
+.profileInfo dt {
+    color: var(--muted);
+}
+
+.profileInfo dd {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+
+@media (max-width: 860px) {
+    .hero {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 28px;
+    }
+
+    /* Compact row: label and caption on the left, score on the right */
+    .scoreCard {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        grid-template-areas:
+            "label score"
+            "caption score";
+        align-items: center;
+        padding: 18px 22px;
+        text-align: left;
+    }
+
+    .scoreLabel {
+        grid-area: label;
+    }
+
+    .scoreCard strong {
+        grid-area: score;
+        margin-top: 0;
+        font-size: 40px;
+    }
+
+    .scoreCard small {
+        grid-area: caption;
+        margin-top: 2px;
+    }
+
+    .dashboard {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 520px) {
+    .main {
+        padding: 36px 16px 48px;
+    }
+}

@@ -1,0 +1,225 @@
+/* ---------- Cards ---------- */
+
+.card {
+    --tint: var(--accent);
+    --tint-soft: var(--accent-soft);
+
+    padding: 24px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.025), transparent 120px),
+        var(--surface);
+    box-shadow: 0 24px 48px -32px rgba(0, 0, 0, 0.8);
+}
+
+.card h2 {
+    margin-top: 2px;
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -0.2px;
+}
+
+.description {
+    margin-top: 16px;
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 1.6;
+}
+
+.badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    background: var(--surface-raised);
+    color: var(--muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.badge.ready {
+    border-color: rgba(79, 214, 156, 0.3);
+    background: var(--success-soft);
+    color: var(--success);
+}
+
+.badge.admin {
+    border-color: rgba(242, 183, 96, 0.3);
+    background: var(--warning-soft);
+    color: var(--warning);
+}
+
+/* ---------- Buttons ---------- */
+
+.primaryButton,
+.secondaryButton {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 44px;
+    margin-top: 20px;
+    padding: 0 20px;
+    border-radius: var(--radius-sm);
+    font-size: 14px;
+    font-weight: 600;
+    transition: filter 0.2s ease, transform 0.2s ease, border-color 0.2s ease;
+}
+
+.primaryButton {
+    border: none;
+    background: var(--accent-gradient);
+    box-shadow: 0 8px 20px -10px rgba(124, 108, 255, 0.8);
+    color: white;
+}
+
+.primaryButton:hover:not(:disabled):not([aria-disabled='true']) {
+    filter: brightness(1.1);
+    transform: translateY(-1px);
+}
+
+.secondaryButton {
+    border: 1px solid var(--border-strong);
+    background: var(--surface-raised);
+    color: var(--text);
+}
+
+.secondaryButton:hover:not(:disabled):not([aria-disabled='true']) {
+    border-color: #3b4557;
+}
+
+.fullWidth {
+    width: 100%;
+}
+
+button:disabled {
+    cursor: not-allowed;
+    opacity: 0.4;
+    box-shadow: none;
+}
+
+.spinner {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+    border: 2px solid rgba(255, 255, 255, 0.35);
+    border-top-color: white;
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+}
+
+@keyframes spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+/* ---------- Messages ---------- */
+
+.txHint,
+.txError,
+.txWarning {
+    margin-top: 14px;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.txWarning {
+    color: var(--warning);
+    overflow-wrap: anywhere;
+}
+
+.visuallyHidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+}
+
+/* Hints tell the user what to do next, so they need body-text contrast:
+   --muted is 5.7:1 on the card surface (--subtle is 3.0:1). */
+.txHint {
+    color: var(--muted);
+}
+
+.txError {
+    color: var(--danger);
+    overflow-wrap: anywhere;
+}
+
+.fieldOk {
+    color: var(--success);
+}
+
+/* Busy but still focusable (Retry, Check again, a card's send button while
+   its write is in flight): in progress, not unavailable like :disabled */
+button[aria-disabled='true'] {
+    cursor: progress;
+    opacity: 0.75;
+    box-shadow: none;
+}
+
+/* Sending paused while a write is unconfirmed, or on the wrong network:
+   nothing is running, so it reads as unavailable (the button names the
+   paused hint last, or the wrong-network hint; useTransaction, writeGate) */
+button[aria-disabled='true'][aria-describedby$='-paused'],
+button[aria-disabled='true'][aria-describedby~='wrong-network-hint'] {
+    cursor: not-allowed;
+}
+
+/* ---------- Forms ---------- */
+
+.formCard label {
+    display: block;
+    margin-top: 18px;
+    margin-bottom: 7px;
+    color: #aab2c0;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.formCard input {
+    width: 100%;
+    height: 44px;
+    padding: 0 14px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    outline: none;
+    background: var(--field);
+    color: var(--text);
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.formCard input:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.formCard input::placeholder {
+    color: var(--subtle);
+}
+
+.formCard input:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+}
+
+.formCard .fieldMessage {
+    margin-top: 7px;
+    font-size: 12px;
+}
+
+@media (max-width: 520px) {
+    .card {
+        padding: 20px;
+    }
+}

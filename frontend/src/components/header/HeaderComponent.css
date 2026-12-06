@@ -1,0 +1,198 @@
+/* Imported from styles/index.css, which fixes the cascade order. Do not import from TSX. */
+
+/* ---------- Header ---------- */
+
+.header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    background: rgba(7, 9, 14, 0.72);
+    backdrop-filter: blur(14px);
+}
+
+.headerInner {
+    max-width: 1160px;
+    height: 68px;
+    margin: 0 auto;
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+}
+
+.logo {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.logoMark {
+    width: 36px;
+    height: 36px;
+    display: grid;
+    place-items: center;
+    border-radius: 10px;
+    background: var(--accent-gradient);
+    box-shadow: 0 6px 20px -6px rgba(124, 108, 255, 0.7);
+    color: white;
+    font-size: 18px;
+    font-weight: 800;
+}
+
+.logoTitle {
+    display: block;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.2px;
+}
+
+.logoSubtitle {
+    display: block;
+    margin-top: 1px;
+    color: var(--subtle);
+    font-size: 11px;
+}
+
+.walletButton {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 40px;
+    padding: 0 16px;
+    border: none;
+    border-radius: 999px;
+    background: var(--accent-gradient);
+    color: white;
+    font-size: 14px;
+    font-weight: 600;
+    transition: filter 0.2s ease, transform 0.2s ease;
+}
+
+.walletButton:hover {
+    filter: brightness(1.1);
+}
+
+.walletButton.connected {
+    padding: 0 14px 0 6px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-raised);
+    color: var(--text);
+}
+
+.walletButton.connected:hover {
+    border-color: #3b4557;
+    filter: none;
+}
+
+.walletButton.noWallet {
+    border: 1px solid var(--border-strong);
+    background: var(--surface-raised);
+    color: var(--muted);
+}
+
+/* Connect outcome under the wallet button, aligned with it */
+.headerNotice {
+    max-width: 1160px;
+    margin: 0 auto;
+    padding: 0 24px 12px;
+    text-align: right;
+}
+
+.headerNotice .txHint,
+.headerNotice .txError {
+    margin-top: 0;
+}
+
+.walletAddress {
+    font-variant-numeric: tabular-nums;
+}
+
+.headerActions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+/* The wallet's network, always in words; the dot only repeats it */
+.networkPill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 32px;
+    padding: 0 12px;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    background: var(--surface-raised);
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.networkDot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--muted);
+}
+
+/* Green only once the wallet confirms the app's chain */
+.networkPill.ok .networkDot {
+    background: var(--success);
+}
+
+.networkPill.wrong {
+    border-color: rgba(242, 183, 96, 0.4);
+    background: var(--warning-soft);
+    color: var(--warning);
+}
+
+.networkPill.wrong .networkDot {
+    background: var(--warning);
+}
+
+.networkPill:focus {
+    outline: none;
+}
+
+/* The network label takes focus after a successful network switch */
+.networkPill:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+@media (max-width: 520px) {
+    .networkPillSuffix {
+        display: none;
+    }
+
+    .headerInner {
+        padding: 0 16px;
+    }
+
+    .logoSubtitle {
+        display: none;
+    }
+}
+
+/* Narrow screens: the network stays visible, on its own row if need be.
+   After the 520px block, so its padding shorthand doesn't undo this. */
+@media (max-width: 560px) {
+    .headerInner {
+        height: auto;
+        min-height: 68px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        flex-wrap: wrap;
+        gap: 10px;
+    }
+
+    .headerActions {
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        margin-left: auto;
+    }
+}

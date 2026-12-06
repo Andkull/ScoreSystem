@@ -1,0 +1,115 @@
+/* Imported from styles/index.css, which fixes the cascade order. Do not import from TSX. */
+
+/* ---------- Game ---------- */
+
+.gameCard {
+    --tint: #9d8dff;
+}
+
+.gameControls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-top: 22px;
+}
+
+.numberButtons {
+    display: flex;
+    gap: 12px;
+}
+
+.numberButtons button {
+    width: 68px;
+    height: 68px;
+    border: 1px solid var(--border-strong);
+    border-radius: 14px;
+    background: var(--surface-raised);
+    color: var(--text);
+    font-size: 24px;
+    font-weight: 700;
+    transition: all 0.18s ease;
+}
+
+.numberButtons button:hover:not(:disabled) {
+    border-color: var(--accent);
+    transform: translateY(-2px);
+}
+
+.numberButtons button.selected {
+    border-color: transparent;
+    background: var(--accent-gradient);
+    box-shadow: 0 10px 24px -10px rgba(124, 108, 255, 0.9);
+    color: white;
+}
+
+.gameControls .playButton {
+    margin-top: 0;
+    min-width: 140px;
+}
+
+.gameResult {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    margin-top: 20px;
+    padding: 14px 16px;
+    border: 1px solid;
+    border-radius: var(--radius-md);
+    font-size: 13px;
+}
+
+.gameResult > div {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.gameResult strong {
+    font-size: 15px;
+}
+
+.gameResultIcon {
+    width: 30px;
+    height: 30px;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    border-radius: 50%;
+}
+
+.gameResult.won {
+    border-color: rgba(79, 214, 156, 0.3);
+    background: var(--success-soft);
+    color: var(--success);
+}
+
+.gameResult.won .gameResultIcon {
+    background: rgba(79, 214, 156, 0.18);
+}
+
+.gameResult.lost {
+    border-color: var(--border-strong);
+    background: var(--surface-raised);
+    color: #b7bfcd;
+}
+
+.gameResult.lost .gameResultIcon {
+    background: rgba(255, 255, 255, 0.06);
+}
+
+@media (max-width: 520px) {
+    .gameControls .playButton {
+        width: 100%;
+    }
+
+    .numberButtons {
+        width: 100%;
+    }
+
+    .numberButtons button {
+        flex: 1;
+        width: auto;
+    }
+}
