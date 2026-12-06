@@ -43,9 +43,20 @@ function cooldownMessage(nextPlayAt: bigint, nowMs: number): string {
     : `You can play again in ${minutes}m`;
 }
 
+// This guard is what makes the cast in revertMessage safe: it only admits
+// names that are keys of the ABI-derived message table.
 function isScoreSystemError(name: string): name is ScoreSystemErrorName {
   return Object.hasOwn(customErrorMessages, name);
 }
+
+function argCount(name: ScoreSystemErrorName): number {
+  const item = scoreSystemAbi.find(
+    (entry) => entry.type === "error" && entry.name === name,
+  );
+  return item && "inputs" in item ? item.inputs.length : 0;
+}
+
+const UNKNOWN_REVERT = "The contract rejected this transaction";
 
 function revertMessage(
   revert: ContractFunctionRevertedError,
@@ -53,18 +64,30 @@ function revertMessage(
 ): string | undefined {
   const name = revert.data?.errorName;
   if (name !== undefined && isScoreSystemError(name)) {
+    const args = revert.data?.args ?? [];
+    // viem always decodes every arg today; without this check a malformed
+    // decode would render "NaNm" or "undefined" through the cast below.
+    if (args.length !== argCount(name)) {
+      console.warn(`Contract error ${name} decoded with unexpected args`, args);
+      return UNKNOWN_REVERT;
+    }
     const format = customErrorMessages[name] as (
       // The map is keyed by name, but TypeScript can't correlate a union key
       // with its own args type; viem decoded `args` from this ABI entry.
       args: readonly unknown[],
       nowMs: number,
     ) => string;
-    return format(revert.data?.args ?? [], nowMs);
+    return format(args, nowMs);
   }
   // A plain `revert("...")` string, e.g. from a contract built before v2.
   if (revert.reason) return revert.reason;
-  // A selector the ABI doesn't know: viem's message would show it as hex.
-  if (revert.signature) return "The contract rejected this transaction";
+  // A selector the ABI doesn't know: viem's message would show it as hex, so
+  // the user gets plain text and the selector goes to the console (a stale
+  // abi.ts is the usual cause).
+  if (revert.signature) {
+    console.warn(`Unknown contract error selector ${revert.signature}`);
+    return UNKNOWN_REVERT;
+  }
   return undefined;
 }
 
@@ -84,6 +107,6 @@ export function getErrorMessage(error: unknown, nowMs = Date.now()): string {
     }
     return error.shortMessage;
   }
-  if (error instanceof Error) return error.message;
+  if (error instanceof Error && error.message) return error.message;
   return "Something went wrong";
 }

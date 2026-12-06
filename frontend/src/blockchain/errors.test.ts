@@ -6,18 +6,23 @@ import {
   type Hex,
   UserRejectedRequestError,
 } from 'viem';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { scoreSystemAbi } from './abi';
 import { getErrorMessage } from './errors';
 
 // A revert as viem reports it from simulateContract: the decoded revert,
 // wrapped in the execution error for the function that was called.
-function revertWithData(data: Hex) {
+// `tamper` edits the decoded revert, to simulate data viem never produces today.
+function revertWithData(
+  data: Hex,
+  tamper?: (revert: ContractFunctionRevertedError) => void,
+) {
   const revert = new ContractFunctionRevertedError({
     abi: scoreSystemAbi,
     data,
     functionName: 'transferPoints',
   });
+  tamper?.(revert);
   return new ContractFunctionExecutionError(revert, {
     abi: scoreSystemAbi,
     functionName: 'transferPoints',
@@ -60,6 +65,11 @@ const NOW_MS = 1_767_268_800_000;
 const NOW_S = BigInt(NOW_MS / 1000);
 const MEMBER = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC';
 
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
 describe('getErrorMessage: ScoreSystem custom errors', () => {
   it.each([
     ['NotAdmin', [], 'Only the admin can do this'],
@@ -92,10 +102,31 @@ describe('getErrorMessage: ScoreSystem custom errors', () => {
   });
 
   it('uses the current time when none is given', () => {
-    const error = revertWithCustom('CooldownActive', [
-      BigInt(Math.floor(Date.now() / 1000)) + 3600n,
-    ]);
-    expect(getErrorMessage(error)).toMatch(/^You can play again in (1h 0m|60m|59m)$/);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW_MS);
+    const error = revertWithCustom('CooldownActive', [NOW_S + 3600n]);
+    expect(getErrorMessage(error)).toBe('You can play again in 1h 0m');
+  });
+
+  it.each([
+    ['CooldownActive', [NOW_S + 60n]],
+    ['InsufficientPoints', [10n, 20n]],
+  ])('falls back when %s arrives without its args', (name, args) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const error = revertWithData(
+      encodeErrorResult({
+        abi: scoreSystemAbi,
+        errorName: name,
+        args,
+      } as Parameters<typeof encodeErrorResult>[0]),
+      (revert) => {
+        Object.assign(revert, { data: { ...revert.data, args: [] } });
+      },
+    );
+    const message = getErrorMessage(error, NOW_MS);
+    expect(message).toBe('The contract rejected this transaction');
+    expect(message).not.toMatch(/NaN|undefined/);
+    expect(console.warn).toHaveBeenCalledOnce();
   });
 
   it('finds the custom error when viem wraps it in a call error', () => {
@@ -105,15 +136,22 @@ describe('getErrorMessage: ScoreSystem custom errors', () => {
   });
 
   it('never shows a raw selector for an error the ABI does not know', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     const message = getErrorMessage(revertWithData('0xdeadbeef'));
     expect(message).toBe('The contract rejected this transaction');
     expect(message).not.toMatch(/0x/i);
+    // The selector is logged for developers, e.g. when abi.ts is out of date.
+    expect(console.warn).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('0xdeadbeef'),
+    );
   });
 
   it('has a message for every error in the ABI', () => {
     const names = scoreSystemAbi
       .filter((item) => item.type === 'error')
       .map((item) => item.name);
+    // Deliberately pinned: adding a contract error should be a conscious
+    // change here too, not only a new entry in the message table.
     expect(names).toHaveLength(10);
     for (const name of names) {
       const item = scoreSystemAbi.find(
@@ -166,6 +204,10 @@ describe('getErrorMessage', () => {
       details: 'long technical details',
     });
     expect(getErrorMessage(error)).toBe('Something short');
+  });
+
+  it('never shows a blank message for an Error without text', () => {
+    expect(getErrorMessage(new Error(''))).toBe('Something went wrong');
   });
 
   it('uses the message of a plain Error', () => {

@@ -222,7 +222,9 @@ contract ScoreSystemTest is Test {
     }
 
     function test_RevertIfTshirtAlreadyClaimed() public {
-        _registerWithPoints(user1, 100);
+        // Exactly 50 points: after the first buy the score is 0, so both checks
+        // apply and the claimed check must win.
+        _registerWithPoints(user1, 50);
         vm.prank(user1);
         game.buyTshirt();
 
@@ -264,6 +266,41 @@ contract ScoreSystemTest is Test {
         game.adminGivePoints(user1, 0);
     }
 
+    function test_RevertIfAdminGivesZeroToNonMember() public {
+        // Input check before membership check.
+        vm.expectRevert(ScoreSystem.ZeroAmount.selector);
+        game.adminGivePoints(user1, 0);
+    }
+
+    function test_RevertIfNonAdminGivesZero() public {
+        // Access control fires before any input check.
+        _registerWithPoints(user1, 0);
+
+        vm.prank(user1);
+        vm.expectRevert(ScoreSystem.NotAdmin.selector);
+        game.adminGivePoints(user1, 0);
+    }
+
+    function test_RevertIfOutsiderGivesPoints() public {
+        _registerWithPoints(user1, 0);
+        address outsider = address(0xBEEF);
+
+        vm.prank(outsider);
+        vm.expectRevert(ScoreSystem.NotAdmin.selector);
+        game.adminGivePoints(user1, 1000);
+
+        (uint256 score,,,) = game.getPlayerData(user1);
+        assertEq(score, 0);
+    }
+
+    function test_AdminGivePointsEmitsEvent() public {
+        _registerWithPoints(user1, 0);
+
+        vm.expectEmit(true, false, false, true, address(game));
+        emit ScoreSystem.PointsDistributed(user1, 10);
+        game.adminGivePoints(user1, 10);
+    }
+
     function test_TransferEmitsEvent() public {
         _registerWithPoints(user1, 100);
         _registerWithPoints(user2, 0);
@@ -277,12 +314,15 @@ contract ScoreSystemTest is Test {
     /// Any amount up to the balance moves exactly; above it reverts with both numbers.
     function testFuzz_TransferPoints(uint256 balance, uint256 amount) public {
         balance = bound(balance, 1, type(uint128).max);
-        amount = bound(amount, 1, type(uint256).max);
+        amount = bound(amount, 0, type(uint256).max);
         _registerWithPoints(user1, balance);
         _registerWithPoints(user2, 0);
 
         vm.prank(user1);
-        if (amount > balance) {
+        if (amount == 0) {
+            vm.expectRevert(ScoreSystem.ZeroAmount.selector);
+            game.transferPoints(user2, amount);
+        } else if (amount > balance) {
             vm.expectRevert(abi.encodeWithSelector(ScoreSystem.InsufficientPoints.selector, balance, amount));
             game.transferPoints(user2, amount);
             amount = 0;
