@@ -1,6 +1,9 @@
 import {
   BaseError,
   ContractFunctionRevertedError,
+  HttpRequestError,
+  ResourceUnavailableRpcError,
+  TimeoutError,
   UserRejectedRequestError,
   type ContractErrorArgs,
   type ContractErrorName,
@@ -110,8 +113,53 @@ export function getErrorMessage(error: unknown, nowMs = Date.now()): string {
     if (error.walk((e) => e instanceof UserRejectedRequestError)) {
       return "Transaction rejected in wallet.";
     }
+    if (isChainUnreachable(error)) {
+      return "Can't reach the chain. Check that the node is running.";
+    }
     return error.shortMessage;
   }
   if (error instanceof Error && error.message.trim()) return error.message;
   return "Something went wrong.";
+}
+
+// True when the RPC node didn't answer at all (not running, wrong URL, or
+// too slow), as opposed to answering with an error. viem wraps the transport
+// error inside the contract call error, so look through the cause chain.
+export function isChainUnreachable(error: unknown): boolean {
+  return (
+    error instanceof BaseError &&
+    error.walk((e) => e instanceof HttpRequestError || e instanceof TimeoutError) !==
+      null
+  );
+}
+
+// A message next to the connect button. "info" is for outcomes the user
+// chose or can fix in the wallet; "error" is for real failures.
+export type WalletNotice = { tone: "info" | "error"; text: string };
+
+export function getConnectNotice(error: unknown): WalletNotice {
+  if (
+    error instanceof BaseError &&
+    error.walk((e) => e instanceof UserRejectedRequestError)
+  ) {
+    return {
+      tone: "info",
+      text: "Connection cancelled in your wallet. Connect again when you're ready.",
+    };
+  }
+  // EIP-1193 -32002: MetaMask already shows a connect prompt, often hidden
+  // behind the browser window, and ignores new requests until it's answered.
+  if (
+    error instanceof BaseError &&
+    error.walk((e) => e instanceof ResourceUnavailableRpcError)
+  ) {
+    return {
+      tone: "info",
+      text: "Your wallet already has a connection request open. Check your wallet.",
+    };
+  }
+  return {
+    tone: "error",
+    text: `Couldn't connect your wallet: ${getErrorMessage(error)}`,
+  };
 }

@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GameConfig } from '../../blockchain/contractFunctions';
 import { useGameConfig } from '../../hooks/useGameConfig';
@@ -37,9 +38,21 @@ const CONFIG: GameConfig = {
   maxAdminGrant: 50n,
 };
 
+type ConfigState = ReturnType<typeof useGameConfig>;
+
+function configState(overrides: Partial<ConfigState> = {}): ConfigState {
+  return {
+    config: CONFIG,
+    error: undefined,
+    retrying: false,
+    retry: vi.fn(async () => {}),
+    ...overrides,
+  };
+}
+
 describe('BodyComponent admin gate', () => {
   beforeEach(() => {
-    vi.mocked(useGameConfig).mockReturnValue(CONFIG);
+    vi.mocked(useGameConfig).mockReturnValue(configState());
     vi.mocked(usePlayerData).mockReturnValue({
       player: { score: 0n, registered: true, wonTshirt: false, lastPlayed: 0n },
       error: undefined,
@@ -68,7 +81,7 @@ describe('BodyComponent admin gate', () => {
   });
 
   it('hides the admin panel until the config has loaded', () => {
-    vi.mocked(useGameConfig).mockReturnValue(undefined);
+    vi.mocked(useGameConfig).mockReturnValue(configState({ config: undefined }));
     render(<BodyComponent address={OWNER} />);
     expect(screen.queryByTestId('admin-panel')).not.toBeInTheDocument();
   });
@@ -81,5 +94,69 @@ describe('BodyComponent admin gate', () => {
     expect(screen.getByTestId('transfer-card')).toBeInTheDocument();
     expect(screen.getByTestId('reward-card')).toBeInTheDocument();
     expect(screen.getByText('Your Profile')).toBeInTheDocument();
+  });
+});
+
+describe('BodyComponent chain status', () => {
+  beforeEach(() => {
+    vi.mocked(usePlayerData).mockReturnValue({
+      player: undefined,
+      error: undefined,
+      refresh: vi.fn(async () => {}),
+    });
+  });
+
+  it('shows nothing extra while the config loads fine', () => {
+    vi.mocked(useGameConfig).mockReturnValue(configState());
+    render(<BodyComponent />);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Retry/ })).not.toBeInTheDocument();
+  });
+
+  it("says the local chain can't be reached, with a retry", async () => {
+    const retry = vi.fn(async () => {});
+    vi.mocked(useGameConfig).mockReturnValue(
+      configState({
+        config: undefined,
+        error: { unreachable: true, message: "Can't reach the chain." },
+        retry,
+      }),
+    );
+    render(<BodyComponent address={OWNER} />);
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent("Can't reach the local chain");
+    // Tests run against the Anvil defaults (vite.config.ts).
+    expect(alert).toHaveTextContent('127.0.0.1:8545');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(retry).toHaveBeenCalledOnce();
+  });
+
+  it('explains any other config failure, with a retry', () => {
+    vi.mocked(useGameConfig).mockReturnValue(
+      configState({
+        config: undefined,
+        error: { unreachable: false, message: 'owner() reverted' },
+      }),
+    );
+    render(<BodyComponent />);
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent("Couldn't load the game settings");
+    expect(alert).toHaveTextContent('owner() reverted');
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled();
+  });
+
+  it('disables the retry while it runs', () => {
+    vi.mocked(useGameConfig).mockReturnValue(
+      configState({
+        config: undefined,
+        error: { unreachable: true, message: "Can't reach the chain." },
+        retrying: true,
+      }),
+    );
+    render(<BodyComponent />);
+    expect(screen.getByRole('button', { name: /Retrying/ })).toBeDisabled();
   });
 });

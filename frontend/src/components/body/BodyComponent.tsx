@@ -1,4 +1,6 @@
 import { isAddressEqual, type Address } from 'viem';
+import { anvil } from 'viem/chains';
+import { chainConfig } from '../../blockchain/chainConfig';
 import { registerPlayer } from '../../blockchain/contractFunctions';
 import { useGameConfig } from '../../hooks/useGameConfig';
 import { usePlayerData } from '../../hooks/usePlayerData';
@@ -24,8 +26,61 @@ function formatLastPlayed(lastPlayed: bigint) {
   });
 }
 
+// Names the node so a developer knows what to start. Only the host: an RPC
+// URL can carry an API key in its path or query.
+function unreachableHint() {
+  if (chainConfig.chainId !== anvil.id) {
+    return {
+      title: `Can't reach ${chainConfig.chain.name}`,
+      text: 'Check your connection, then retry.',
+    };
+  }
+  const host = new URL(chainConfig.rpcUrl).host;
+  return {
+    title: "Can't reach the local chain",
+    text: `Nothing answered at ${host}. Start Anvil (or check it's still running), then retry.`,
+  };
+}
+
+type ChainAlertProps = {
+  error: { unreachable: boolean; message: string };
+  retrying: boolean;
+  onRetry: () => void;
+};
+
+// Without the game config the admin panel and some numbers can't render, so
+// say why instead of leaving them out silently.
+function ChainAlert({ error, retrying, onRetry }: ChainAlertProps) {
+  const { title, text } = error.unreachable
+    ? unreachableHint()
+    : { title: "Couldn't load the game settings", text: error.message };
+  return (
+    <section className='card chainAlert' aria-labelledby='chainAlert-title'>
+      {/* Appears once, when the read fails; a retry that fails again keeps it. */}
+      <div role='alert'>
+        <h2 id='chainAlert-title'>{title}</h2>
+        <p className='txError'>{text}</p>
+      </div>
+      <button
+        type='button'
+        className='secondaryButton'
+        disabled={retrying}
+        onClick={onRetry}
+      >
+        {retrying && <span className='spinner' aria-hidden='true' />}
+        {retrying ? 'Retrying...' : 'Retry'}
+      </button>
+    </section>
+  );
+}
+
 export function BodyComponent({ address }: BodyProps) {
-  const config = useGameConfig();
+  const {
+    config,
+    error: configError,
+    retrying,
+    retry,
+  } = useGameConfig();
   const { player, error: playerError, refresh } = usePlayerData(address);
   const registerTx = useTransaction();
 
@@ -50,6 +105,14 @@ export function BodyComponent({ address }: BodyProps) {
 
   return (
     <main className='main'>
+      {configError && (
+        <ChainAlert
+          error={configError}
+          retrying={retrying}
+          onRetry={() => void retry()}
+        />
+      )}
+
       <section className='hero'>
         <div className='heroCopy'>
           <p className='eyebrow'>

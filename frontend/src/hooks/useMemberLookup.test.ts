@@ -79,4 +79,19 @@ describe('useMemberLookup', () => {
     );
     expect(result.current.member).toBeUndefined();
   });
+
+  // Otherwise the field shows nothing and the submit button just stays disabled.
+  it('says when the membership check itself fails', async () => {
+    vi.mocked(getPlayerData).mockRejectedValue(new Error('RPC is down'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { result } = renderHook(() => useMemberLookup(MEMBER, SELF), wrapper());
+
+    await waitFor(() =>
+      expect(result.current.error).toBe(
+        "Couldn't check this address: RPC is down",
+      ),
+    );
+    expect(result.current.member).toBeUndefined();
+    vi.mocked(console.error).mockRestore();
+  });
 });
