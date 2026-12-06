@@ -300,9 +300,11 @@ export function checkStyles({ sheets: rawSheets, sources }) {
     // the top of the sheet, with nothing before it but @charset, @layer
     // statements and other imports. Any other @import is ignored there, so
     // it is reported here.
-    LEADING_STATEMENT.lastIndex = 0;
+    // A copy per sheet: follow() below re-enters this for the imported
+    // sheet, and a shared sticky regex would lose its place.
+    const leading = new RegExp(LEADING_STATEMENT);
     let top = 0;
-    for (let match; (match = LEADING_STATEMENT.exec(sheet.css)); top = LEADING_STATEMENT.lastIndex) {
+    for (let match; (match = leading.exec(sheet.css)); top = leading.lastIndex) {
       const target = match.slice(1).find((group) => group !== undefined);
       if (target === undefined) continue;
       if (/^([a-z][a-z\d+.-]*:|\/\/)/i.test(target)) {

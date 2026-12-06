@@ -269,6 +269,26 @@ describe('checkStyles', () => {
       expect(found).toContain(`${CARD}:1 not imported from ${ENTRY}, so it never loads`);
     });
 
+    it('follows the imports of an imported stylesheet, then carries on with its own', () => {
+      const found = messages({
+        sheets: {
+          [ENTRY]: "@import './all.css';\n@import '../components/Card.css';\n",
+          'src/styles/all.css': "@import './tokens.css';\n@import './fonts.css';\n",
+        },
+      });
+      expect(found).toEqual([]);
+    });
+
+    it('reads each statement once, even when an import leads to more imports', () => {
+      const found = messages({
+        sheets: {
+          [ENTRY]: "@import 'https://fonts.example/a.css';\n@import './all.css';\n@import '../components/Card.css';\n",
+          'src/styles/all.css': "@import './tokens.css';\n@import './fonts.css';\n",
+        },
+      });
+      expect(found).toEqual([`${ENTRY}:1 @import of https://fonts.example/a.css: stylesheets load from src/ only`]);
+    });
+
     it('reports an @import of a file that does not exist', () => {
       const found = messages({
         sheets: { [ENTRY]: "@import './tokens.css';\n@import './fonts.css';\n@import '../components/Card.css';\n@import './gone.css';\n" },
