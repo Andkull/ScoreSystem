@@ -112,7 +112,6 @@ describe('getErrorMessage: ScoreSystem custom errors', () => {
     ['CooldownActive', [NOW_S + 60n]],
     ['InsufficientPoints', [10n, 20n]],
   ])('falls back when %s arrives without its args', (name, args) => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
     const error = revertWithData(
       encodeErrorResult({
         abi: scoreSystemAbi,
@@ -126,7 +125,6 @@ describe('getErrorMessage: ScoreSystem custom errors', () => {
     const message = getErrorMessage(error, NOW_MS);
     expect(message).toBe('The contract rejected this transaction');
     expect(message).not.toMatch(/NaN|undefined/);
-    expect(console.warn).toHaveBeenCalledOnce();
   });
 
   it('finds the custom error when viem wraps it in a call error', () => {
@@ -136,14 +134,9 @@ describe('getErrorMessage: ScoreSystem custom errors', () => {
   });
 
   it('never shows a raw selector for an error the ABI does not know', () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
     const message = getErrorMessage(revertWithData('0xdeadbeef'));
     expect(message).toBe('The contract rejected this transaction');
     expect(message).not.toMatch(/0x/i);
-    // The selector is logged for developers, e.g. when abi.ts is out of date.
-    expect(console.warn).toHaveBeenCalledExactlyOnceWith(
-      expect.stringContaining('0xdeadbeef'),
-    );
   });
 
   it('has a message for every error in the ABI', () => {
@@ -208,12 +201,22 @@ describe('getErrorMessage', () => {
 
   it('never shows a blank message for an Error without text', () => {
     expect(getErrorMessage(new Error(''))).toBe('Something went wrong');
+    expect(getErrorMessage(new Error('  '))).toBe('Something went wrong');
   });
 
   it('uses the message of a plain Error', () => {
     expect(getErrorMessage(new Error('Connect your wallet first'))).toBe(
       'Connect your wallet first',
     );
+  });
+
+  it('has no side effects, since it runs during render', () => {
+    const warn = vi.spyOn(console, 'warn');
+    const error = vi.spyOn(console, 'error');
+    getErrorMessage(revertWithData('0xdeadbeef'));
+    getErrorMessage(new Error(''));
+    expect(warn).not.toHaveBeenCalled();
+    expect(error).not.toHaveBeenCalled();
   });
 
   it('has a generic message for anything else', () => {

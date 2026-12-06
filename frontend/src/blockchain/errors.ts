@@ -67,10 +67,7 @@ function revertMessage(
     const args = revert.data?.args ?? [];
     // viem always decodes every arg today; without this check a malformed
     // decode would render "NaNm" or "undefined" through the cast below.
-    if (args.length !== argCount(name)) {
-      console.warn(`Contract error ${name} decoded with unexpected args`, args);
-      return UNKNOWN_REVERT;
-    }
+    if (args.length !== argCount(name)) return UNKNOWN_REVERT;
     const format = customErrorMessages[name] as (
       // The map is keyed by name, but TypeScript can't correlate a union key
       // with its own args type; viem decoded `args` from this ABI entry.
@@ -81,18 +78,16 @@ function revertMessage(
   }
   // A plain `revert("...")` string, e.g. from a contract built before v2.
   if (revert.reason) return revert.reason;
-  // A selector the ABI doesn't know: viem's message would show it as hex, so
-  // the user gets plain text and the selector goes to the console (a stale
-  // abi.ts is the usual cause).
-  if (revert.signature) {
-    console.warn(`Unknown contract error selector ${revert.signature}`);
-    return UNKNOWN_REVERT;
-  }
+  // A selector the ABI doesn't know (a stale abi.ts is the usual cause):
+  // viem's message would show it as hex. The caller logs the original error.
+  if (revert.signature) return UNKNOWN_REVERT;
   return undefined;
 }
 
 // Turns viem's verbose errors into a short message fit for the UI.
 // `nowMs` is the time used for countdowns, injectable for tests.
+// Pure, because it runs during render (usePlayerData): logging the original
+// error is the caller's job (useTransaction does console.error).
 export function getErrorMessage(error: unknown, nowMs = Date.now()): string {
   if (error instanceof BaseError) {
     const revert = error.walk(
@@ -107,6 +102,6 @@ export function getErrorMessage(error: unknown, nowMs = Date.now()): string {
     }
     return error.shortMessage;
   }
-  if (error instanceof Error && error.message) return error.message;
+  if (error instanceof Error && error.message.trim()) return error.message;
   return "Something went wrong";
 }
