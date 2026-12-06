@@ -16,6 +16,7 @@ import {
   WAITING,
 } from '../../test/tx';
 import { AdminComponent } from './AdminComponent';
+import { playerData } from '../../test/fixtures';
 
 vi.mock('../../blockchain/contractFunctions', () => ({
   adminGivePoints: vi.fn(),
@@ -40,7 +41,7 @@ describe('AdminComponent', () => {
   beforeEach(() => {
     vi.mocked(useMemberLookup).mockReturnValue({
       member: MEMBER,
-      data: { score: 0n, registered: true, wonTshirt: false, lastPlayed: 0n },
+      data: playerData(),
       error: undefined,
     });
     vi.mocked(adminGivePoints).mockResolvedValue({} as never);

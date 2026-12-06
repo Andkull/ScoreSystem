@@ -5,10 +5,17 @@ A decentralized guessing game built with Solidity and the [Foundry](https://book
 ## 🎮 Features
 
 - **User Registration:** Players must register before interacting with the game.
-- **Daily Guessing Game:** Players guess a number between 1 and 3. A correct guess rewards the player with 10 points. Includes a strict 24-hour cooldown preventing spam.
+- **Daily Guessing Game:** Players guess a number between 1 and 3. A correct guess earns `WIN_REWARD` (10) points. Includes a strict `COOLDOWN_TIME` (24-hour) cooldown preventing spam.
 - **Point Economy:** Players can securely transfer their earned points to other registered members.
 - **Rewards Store:** Players who accumulate 50 points can redeem them for a virtual T-Shirt.
 - **Admin Controls:** The deployer becomes the owner (OpenZeppelin `Ownable2Step`) and can grant up to `MAX_ADMIN_GRANT` (50) points per call. Ownership is handed over in two steps (`transferOwnership`, then `acceptOwnership`) and can't be renounced.
+
+## 📖 Read API
+
+The game's numbers are public constants, so clients read them instead of hardcoding them: `WIN_REWARD` (10), `COOLDOWN_TIME` (1 day), `TSHIRT_COST` (50) and `MAX_ADMIN_GRANT` (50).
+
+- `getPlayerData(address) returns (PlayerView)` – a named struct `{ score, registered, wonTshirt, lastPlayed, nextPlayAt }`. It never reverts; an unregistered address returns all zero/false fields. `PlayerView` is separate from the storage struct, so storage can change without changing this API.
+- `nextPlayAt(address) returns (uint256)` – the earliest unix time at which the player passes the cooldown: `playGame` is allowed by the cooldown exactly when `block.timestamp >= nextPlayAt`. It is `0` for a player who has never played, and also for an unregistered address (registration is a separate check: `playGame` reverts with `NotRegistered`). It depends only on stored state, so once the cooldown has passed it is a timestamp in the past until the next play; clients can cache it and count down locally.
 
 > **Note on Randomness:** For simplicity and local demonstration purposes, this project uses `block.timestamp` alongside `msg.sender` to generate pseudo-random numbers. In a mainnet production environment, a verifiable randomness oracle (such as Chainlink VRF) would be implemented to prevent validator manipulation.
 

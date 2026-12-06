@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import type { TransactionReceipt } from 'viem';
 import { describe, expect, it, vi } from 'vitest';
 import { buyTshirt } from '../../blockchain/contractFunctions';
+import { playerData } from '../../test/fixtures';
 import {
   AWAITING_WALLET,
   controlledWrite,
@@ -26,7 +27,7 @@ function renderReward() {
   render(
     <RewardComponent
       address={ADDRESS}
-      player={{ score: 60n, registered: true, wonTshirt: false, lastPlayed: 0n }}
+      player={playerData({ score: 60n, registered: true, wonTshirt: false, lastPlayed: 0n })}
       tshirtCost={50n}
       onPurchased={onPurchased}
     />,
@@ -67,7 +68,7 @@ describe('RewardComponent transaction lifecycle', () => {
     const { rerender } = render(
       <RewardComponent
         {...props}
-        player={{ score: 60n, registered: true, wonTshirt: false, lastPlayed: 0n }}
+        player={playerData({ score: 60n, registered: true, wonTshirt: false, lastPlayed: 0n })}
       />,
     );
     await userEvent.setup().click(buyButton());
@@ -77,7 +78,7 @@ describe('RewardComponent transaction lifecycle', () => {
     rerender(
       <RewardComponent
         {...props}
-        player={{ score: 10n, registered: true, wonTshirt: true, lastPlayed: 0n }}
+        player={playerData({ score: 10n, registered: true, wonTshirt: true, lastPlayed: 0n })}
       />,
     );
     expectOutcomeFocused(success);

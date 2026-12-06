@@ -12,6 +12,21 @@ contract ScoreSystem is Ownable2Step {
         uint256 lastPlayed;
     }
 
+    /// @notice A player as `getPlayerData` returns it. Decoupled from the storage struct `Player`,
+    /// so storage can be repacked or extended without changing this read API.
+    /// @param score Current points.
+    /// @param registered Whether the address has registered.
+    /// @param wonTshirt Whether the player has already bought their T-shirt.
+    /// @param lastPlayed Unix seconds of the last `playGame`, or 0 if never played.
+    /// @param nextPlayAt Same value as `nextPlayAt(user)`.
+    struct PlayerView {
+        uint256 score;
+        bool registered;
+        bool wonTshirt;
+        uint256 lastPlayed;
+        uint256 nextPlayAt;
+    }
+
     uint256 public constant TSHIRT_COST = 50;
     /// @notice The most points the owner can grant in one `adminGivePoints` call (one T-shirt's worth).
     /// @dev A guard against typos and against a grant so large that later `+=` overflows; it does not
@@ -19,6 +34,8 @@ contract ScoreSystem is Ownable2Step {
     /// Ownable2Step and key handling, not by this cap.
     uint256 public constant MAX_ADMIN_GRANT = TSHIRT_COST;
     uint256 public constant COOLDOWN_TIME = 1 days;
+    /// @notice Points a correct guess in `playGame` earns.
+    uint256 public constant WIN_REWARD = 10;
 
     mapping(address => Player) private players;
 
@@ -72,17 +89,15 @@ contract ScoreSystem is Ownable2Step {
     function playGame(uint256 guess) external onlyMember {
         if (guess < 1 || guess > 3) revert InvalidGuess(guess);
 
-        uint256 lastPlayed = players[msg.sender].lastPlayed;
-        if (lastPlayed != 0 && block.timestamp < lastPlayed + COOLDOWN_TIME) {
-            revert CooldownActive(lastPlayed + COOLDOWN_TIME);
-        }
+        uint256 next = _nextPlayAt(players[msg.sender].lastPlayed);
+        if (block.timestamp < next) revert CooldownActive(next);
 
         players[msg.sender].lastPlayed = block.timestamp;
 
         uint256 result = (uint256(keccak256(abi.encodePacked(block.timestamp, msg.sender))) % 3) + 1;
 
         if (guess == result) {
-            players[msg.sender].score += 10;
+            players[msg.sender].score += WIN_REWARD;
             emit GamePlayed(msg.sender, true, guess, result);
         } else {
             emit GamePlayed(msg.sender, false, guess, result);
@@ -127,8 +142,35 @@ contract ScoreSystem is Ownable2Step {
         revert RenounceDisabled();
     }
 
-    function getPlayerData(address user) external view returns (uint256, bool, bool, uint256) {
-        Player memory p = players[user];
-        return (p.score, p.registered, p.wonTshirt, p.lastPlayed);
+    /// @notice Everything the app shows about a player, as one named struct.
+    /// @dev Never reverts: an unregistered address returns all zero/false fields.
+    /// @param user The address to look up.
+    /// @return view_ The player's fields, plus `nextPlayAt` so clients need no cooldown math.
+    function getPlayerData(address user) external view returns (PlayerView memory view_) {
+        Player storage p = players[user];
+        view_ = PlayerView({
+            score: p.score,
+            registered: p.registered,
+            wonTshirt: p.wonTshirt,
+            lastPlayed: p.lastPlayed,
+            nextPlayAt: _nextPlayAt(p.lastPlayed)
+        });
+    }
+
+    /// @notice The earliest unix time (seconds) at which `user` passes `playGame`'s cooldown check:
+    /// the cooldown allows a play exactly when `block.timestamp >= nextPlayAt(user)`.
+    /// @dev Depends only on stored state, never on `block.timestamp`, so clients can cache it and count
+    /// down locally. Returns 0 (no cooldown pending) when the player has never played, and also for an
+    /// unregistered address; registration is a separate gate (`playGame` reverts with `NotRegistered`).
+    /// Once the cooldown has passed the value is a timestamp in the past, until the next play.
+    /// @param user The address to look up.
+    /// @return The unix time of the next allowed play, or 0 if no cooldown applies.
+    function nextPlayAt(address user) external view returns (uint256) {
+        return _nextPlayAt(players[user].lastPlayed);
+    }
+
+    /// @dev The single source of the cooldown rule, shared by `playGame` and the views.
+    function _nextPlayAt(uint256 lastPlayed) private pure returns (uint256) {
+        return lastPlayed == 0 ? 0 : lastPlayed + COOLDOWN_TIME;
     }
 }

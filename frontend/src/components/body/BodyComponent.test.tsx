@@ -20,6 +20,7 @@ import {
   WAITING,
 } from '../../test/tx';
 import { BodyComponent } from './BodyComponent';
+import { playerData } from '../../test/fixtures';
 
 vi.mock('../../blockchain/contractFunctions', () => ({
   registerPlayer: vi.fn(),
@@ -59,6 +60,7 @@ const CONFIG: GameConfig = {
   owner: OWNER,
   cooldownTime: 86_400n,
   tshirtCost: 50n,
+  winReward: 7n,
   maxAdminGrant: 50n,
 };
 
@@ -78,7 +80,7 @@ describe('BodyComponent admin gate', () => {
   beforeEach(() => {
     vi.mocked(useGameConfig).mockReturnValue(configState());
     vi.mocked(usePlayerData).mockReturnValue({
-      player: { score: 0n, registered: true, wonTshirt: false, lastPlayed: 0n },
+      player: playerData(),
       error: undefined,
       refresh: vi.fn(async () => {}),
     });
@@ -311,7 +313,7 @@ describe('BodyComponent registration', () => {
   beforeEach(() => {
     vi.mocked(useGameConfig).mockReturnValue(configState());
     vi.mocked(usePlayerData).mockReturnValue({
-      player: { score: 0n, registered: false, wonTshirt: false, lastPlayed: 0n },
+      player: playerData({ score: 0n, registered: false, wonTshirt: false, lastPlayed: 0n }),
       error: undefined,
       refresh: vi.fn(async () => {}),
     });
@@ -342,7 +344,7 @@ describe('BodyComponent registration', () => {
   });
 
   it('moves focus to the outcome once registered, as the button goes away', async () => {
-    const registered = { score: 0n, registered: true, wonTshirt: false, lastPlayed: 0n };
+    const registered = playerData({ score: 0n, registered: true, wonTshirt: false, lastPlayed: 0n });
     // The refresh after registering shows the player as registered.
     const refresh = vi.fn(async () => {
       vi.mocked(usePlayerData).mockReturnValue({ player: registered, error: undefined, refresh });

@@ -6,6 +6,7 @@ import { getPlayerData } from '../blockchain/contractFunctions';
 import { createQueryWrapper } from '../test/queryWrapper';
 import { useTransaction } from './useTransaction';
 import { usePlayerData } from './usePlayerData';
+import { playerData } from '../test/fixtures';
 
 vi.mock('../blockchain/contractFunctions', () => ({
   getPlayerData: vi.fn(),
@@ -15,7 +16,7 @@ const ALICE: Address = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
 const BOB: Address = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC';
 
 function player(score: bigint): PlayerData {
-  return { score, registered: true, wonTshirt: false, lastPlayed: 0n };
+  return playerData({ score });
 }
 
 describe('usePlayerData', () => {

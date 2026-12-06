@@ -2,13 +2,13 @@
 
 [![CI](https://github.com/Andkull/ScoreSystem/actions/workflows/test.yml/badge.svg)](https://github.com/Andkull/ScoreSystem/actions/workflows/test.yml)
 
-An on-chain daily guessing game. Players register, guess a number once every 24 hours to earn points, send points to other members, and redeem 50 points for an exclusive T-shirt. The rules live in a Solidity smart contract; a React frontend lets you play the whole game from the browser with MetaMask.
+An on-chain daily guessing game. Players register, guess a number once per cooldown (`COOLDOWN_TIME`, currently 24 hours) to earn points, send points to other members, and redeem 50 points for an exclusive T-shirt. The rules live in a Solidity smart contract; a React frontend lets you play the whole game from the browser with MetaMask.
 
 ![ScoreSystem frontend connected to a local chain](docs/screenshot.png)
 
 ## Features
 
-- **Daily game** – guess a number from 1 to 3; a correct guess earns 10 points. A live countdown shows when you can play again.
+- **Daily game** – guess a number from 1 to 3; a correct guess earns the contract's `WIN_REWARD` (currently 10 points). A live countdown shows when you can play again.
 - **Point transfers** – send points to any registered member, with the address, membership and balance checked as you type.
 - **Rewards** – a progress bar tracks your way to 50 points, then redeem them for a T-shirt (one per player).
 - **Admin panel** – shown only to the contract admin, for awarding members up to 50 points at a time.
@@ -88,7 +88,7 @@ From the repository root:
 
 ## How it works
 
-- **Reads** go through a viem public client straight to the node, so the page can show the T-shirt cost and cooldown before a wallet connects.
+- **Reads** go through a viem public client straight to the node, so the page can show the T-shirt cost, win reward and cooldown before a wallet connects. Every game number comes from the contract (`WIN_REWARD`, `COOLDOWN_TIME`, `TSHIRT_COST`, `MAX_ADMIN_GRANT`); player data comes from `getPlayerData` as a named struct, including `nextPlayAt`, so the countdown needs no cooldown math in the browser.
 - **Writes** follow one flow in `src/blockchain/contractFunctions.ts`: simulate the call first so a revert comes back with the contract's reason before the wallet prompts, send it through the wallet, wait for the receipt, then refresh the player's data. Buttons stay in a pending state until that refresh lands, so they never re-enable against stale data.
 - **Game results** are read from the `GamePlayed` event in the transaction receipt.
 - **`playGame` uses a fixed gas limit.** The outcome depends on the block timestamp, so gas estimation can run the cheaper losing path while the mined transaction takes the more expensive winning one and runs out of gas.

@@ -205,6 +205,7 @@ export function BodyComponent({ address }: BodyProps) {
           address={address}
           player={player}
           cooldownTime={config?.cooldownTime}
+          winReward={config?.winReward}
           onPlayed={refresh}
         />
 

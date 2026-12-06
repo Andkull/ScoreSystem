@@ -4,6 +4,7 @@ import {
   TransactionReceiptNotFoundError,
   type Address,
   type Hash,
+  type ReadContractReturnType,
   type ReplacementReturnType,
   type TransactionReceipt,
   type WaitForTransactionReceiptParameters,
@@ -21,12 +22,13 @@ import {
 
 const scoreSystem = { address: scoreSystemAddress, abi: scoreSystemAbi } as const;
 
-export type PlayerData = {
-  score: bigint;
-  registered: boolean;
-  wonTshirt: boolean;
-  lastPlayed: bigint;
-};
+// The contract's PlayerView struct, derived from the ABI so a new field can't
+// be silently left out. nextPlayAt: unix seconds of the next allowed play
+// (0 = no cooldown), fixed until the next play, so the UI counts down locally.
+export type PlayerData = ReadContractReturnType<
+  typeof scoreSystemAbi,
+  "getPlayerData"
+>;
 
 // Read once so the UI never drifts from the contract. The constants are fixed
 // at deploy; `owner` can change through a two-step transfer, which takes a
@@ -36,6 +38,7 @@ export type GameConfig = {
   cooldownTime: bigint;
   tshirtCost: bigint;
   maxAdminGrant: bigint;
+  winReward: bigint;
 };
 
 export type GameResult = {
@@ -45,23 +48,23 @@ export type GameResult = {
 };
 
 export async function getGameConfig(): Promise<GameConfig> {
-  const [owner, cooldownTime, tshirtCost, maxAdminGrant] = await Promise.all([
+  const [owner, cooldownTime, tshirtCost, maxAdminGrant, winReward] = await Promise.all([
     publicClient.readContract({ ...scoreSystem, functionName: "owner" }),
     publicClient.readContract({ ...scoreSystem, functionName: "COOLDOWN_TIME" }),
     publicClient.readContract({ ...scoreSystem, functionName: "TSHIRT_COST" }),
     publicClient.readContract({ ...scoreSystem, functionName: "MAX_ADMIN_GRANT" }),
+    publicClient.readContract({ ...scoreSystem, functionName: "WIN_REWARD" }),
   ]);
-  return { owner, cooldownTime, tshirtCost, maxAdminGrant };
+  return { owner, cooldownTime, tshirtCost, maxAdminGrant, winReward };
 }
 
+// The contract returns a named struct, which viem decodes to an object.
 export async function getPlayerData(user: Address): Promise<PlayerData> {
-  const [score, registered, wonTshirt, lastPlayed] =
-    await publicClient.readContract({
-      ...scoreSystem,
-      functionName: "getPlayerData",
-      args: [user],
-    });
-  return { score, registered, wonTshirt, lastPlayed };
+  return publicClient.readContract({
+    ...scoreSystem,
+    functionName: "getPlayerData",
+    args: [user],
+  });
 }
 
 export async function connectWallet(): Promise<Address> {

@@ -8,6 +8,7 @@ import {
 } from '../../blockchain/contractFunctions';
 import { ReceiptUnavailableError } from '../../blockchain/txErrors';
 import { useMemberLookup } from '../../hooks/useMemberLookup';
+import { playerData } from '../../test/fixtures';
 import {
   AWAITING_WALLET,
   controlledWrite,
@@ -37,7 +38,7 @@ function renderTransfer() {
   render(
     <TransferComponent
       address={ADDRESS}
-      player={{ score: 100n, registered: true, wonTshirt: false, lastPlayed: 0n }}
+      player={playerData({ score: 100n, registered: true, wonTshirt: false, lastPlayed: 0n })}
       onTransferred={onTransferred}
     />,
   );
@@ -50,7 +51,7 @@ describe('TransferComponent transaction lifecycle', () => {
   beforeEach(() => {
     vi.mocked(useMemberLookup).mockReturnValue({
       member: MEMBER,
-      data: { score: 0n, registered: true, wonTshirt: false, lastPlayed: 0n },
+      data: playerData({ score: 0n, registered: true, wonTshirt: false, lastPlayed: 0n }),
       error: undefined,
     });
   });
