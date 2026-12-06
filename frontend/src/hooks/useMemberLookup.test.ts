@@ -17,7 +17,7 @@ const SELF = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
 const MEMBER = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC';
 
 function player(registered: boolean): PlayerData {
-  return { score: 10n, registered, wonTshirt: false, lastPlayed: 0n };
+  return { score: 10n, registered, wonTshirt: false, lastPlayed: 0n, nextPlayAt: 0n };
 }
 
 describe('useMemberLookup', () => {

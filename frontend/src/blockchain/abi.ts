@@ -48,6 +48,19 @@ export const scoreSystemAbi = [
   },
   {
     "type": "function",
+    "name": "WIN_REWARD",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "acceptOwnership",
     "inputs": [],
     "outputs": [],
@@ -90,20 +103,51 @@ export const scoreSystemAbi = [
     ],
     "outputs": [
       {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
+        "name": "view_",
+        "type": "tuple",
+        "internalType": "struct ScoreSystem.PlayerView",
+        "components": [
+          {
+            "name": "score",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "registered",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "wonTshirt",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "lastPlayed",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "nextPlayAt",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "nextPlayAt",
+    "inputs": [
       {
-        "name": "",
-        "type": "bool",
-        "internalType": "bool"
-      },
-      {
-        "name": "",
-        "type": "bool",
-        "internalType": "bool"
-      },
+        "name": "user",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
       {
         "name": "",
         "type": "uint256",

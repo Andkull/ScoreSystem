@@ -14,6 +14,7 @@ const CONFIG = {
   owner: '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266',
   cooldownTime: 86_400n,
   tshirtCost: 50n,
+  winReward: 7n,
   maxAdminGrant: 50n,
 } as const;
 

@@ -14,6 +14,7 @@ type GameProps = {
   address?: Address;
   player?: PlayerData;
   cooldownTime?: bigint;
+  winReward?: bigint;
   onPlayed: () => Promise<void>;
 };
 
@@ -28,10 +29,19 @@ function formatDuration(totalSeconds: number) {
     : `${minutes}m ${seconds}s`;
 }
 
+function formatCooldown(cooldownTime?: bigint) {
+  if (cooldownTime === undefined) return 'Daily cooldown';
+  const seconds = Number(cooldownTime);
+  return seconds % 3600 === 0
+    ? `${seconds / 3600}h cooldown`
+    : `${formatDuration(seconds)} cooldown`;
+}
+
 export function GameComponent({
   address,
   player,
   cooldownTime,
+  winReward,
   onPlayed,
 }: GameProps) {
   const [guess, setGuess] = useState<bigint>();
@@ -40,16 +50,11 @@ export function GameComponent({
   const now = useNow();
 
   const registered = player?.registered ?? false;
-  const hasPlayed = (player?.lastPlayed ?? 0n) > 0n;
-  // A returning player's cooldown is unknown until the contract config loads.
-  const cooldownKnown = !hasPlayed || cooldownTime !== undefined;
-  const nextPlayAt =
-    player && hasPlayed && cooldownTime !== undefined
-      ? player.lastPlayed + cooldownTime
-      : 0n;
+  // The contract's nextPlayAt (0 = no cooldown); only the countdown is local.
+  const nextPlayAt = player?.nextPlayAt ?? 0n;
   const secondsLeft = Math.max(0, Number(nextPlayAt) - Math.floor(now / 1000));
   const onCooldown = secondsLeft > 0;
-  const ready = registered && cooldownKnown && !onCooldown;
+  const ready = registered && !onCooldown;
   const canPlay = ready && !playTx.pending;
 
   async function handlePlay() {
@@ -75,13 +80,16 @@ export function GameComponent({
               ? 'Ready to play'
               : onCooldown
                 ? `Next play in ${formatDuration(secondsLeft)}`
-                : '24h cooldown'}
+                : formatCooldown(cooldownTime)}
           </span>
         }
       />
 
       <p className='description'>
-        Pick a number between 1 and 3. Guess correctly and earn 10 points.
+        Pick a number between 1 and 3.{' '}
+        {winReward === undefined
+          ? 'Guess correctly to earn points.'
+          : `Guess correctly and earn ${winReward.toString()} points.`}
       </p>
 
       <div className='gameControls'>
@@ -115,7 +123,11 @@ export function GameComponent({
             {result.won ? <CheckIcon size={18} /> : <CrossIcon size={18} />}
           </span>
           <div>
-            <strong>{result.won ? 'You won! +10 points' : 'Not this time'}</strong>
+            <strong>{result.won
+                ? winReward === undefined
+                  ? 'You won!'
+                  : `You won! +${winReward.toString()} points`
+                : 'Not this time'}</strong>
             <span>
               You guessed {result.guessedNumber.toString()}, the number was{' '}
               {result.correctNumber.toString()}.

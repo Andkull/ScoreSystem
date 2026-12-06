@@ -41,6 +41,7 @@ describe('BodyComponent player Retry (real hooks)', () => {
       owner: '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266',
       cooldownTime: 86_400n,
       tshirtCost: 50n,
+      winReward: 7n,
       maxAdminGrant: 50n,
     });
   });
@@ -76,6 +77,7 @@ describe('BodyComponent player Retry (real hooks)', () => {
         registered: true,
         wonTshirt: false,
         lastPlayed: 0n,
+        nextPlayAt: 0n,
       });
     });
 

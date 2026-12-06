@@ -27,7 +27,7 @@ describe('AdminComponent', () => {
   beforeEach(() => {
     vi.mocked(useMemberLookup).mockReturnValue({
       member: MEMBER,
-      data: { score: 0n, registered: true, wonTshirt: false, lastPlayed: 0n },
+      data: { score: 0n, registered: true, wonTshirt: false, lastPlayed: 0n, nextPlayAt: 0n },
       error: undefined,
     });
     vi.mocked(adminGivePoints).mockResolvedValue({} as never);
