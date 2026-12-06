@@ -7,6 +7,7 @@ import {
   type GameConfig,
 } from '../../blockchain/contractFunctions';
 import { useGameConfig } from '../../hooks/useGameConfig';
+import { useLiveUpdates } from '../../hooks/useLiveUpdates';
 import { usePlayerData } from '../../hooks/usePlayerData';
 import {
   AWAITING_WALLET,
@@ -36,6 +37,7 @@ vi.mock('../../blockchain/chainConfig', () => ({
 }));
 vi.mock('../../hooks/useGameConfig', () => ({ useGameConfig: vi.fn() }));
 vi.mock('../../hooks/usePlayerData', () => ({ usePlayerData: vi.fn() }));
+vi.mock('../../hooks/useLiveUpdates', () => ({ useLiveUpdates: vi.fn() }));
 // The cards have their own tests; here they are stand-ins so the gate and the
 // layout around it can be checked.
 vi.mock('../game/GameComponent', () => ({
@@ -400,5 +402,27 @@ describe('BodyComponent registration', () => {
     expect(screen.getByRole('status')).toHaveTextContent(REJECTED);
     expectSendable(registerButton());
     expect(registerButton()).toHaveTextContent('Register to play');
+  });
+});
+
+describe('BodyComponent live updates', () => {
+  beforeEach(() => {
+    vi.mocked(useGameConfig).mockReturnValue(configState());
+    vi.mocked(usePlayerData).mockReturnValue({
+      latestBlock: undefined,
+      player: playerData(),
+      error: undefined,
+      refresh: vi.fn(async () => {}),
+    });
+  });
+
+  it('watches for changes made by others while an account is connected', () => {
+    render(<BodyComponent address={PLAYER} />);
+    expect(useLiveUpdates).toHaveBeenCalledWith(PLAYER);
+  });
+
+  it('watches nothing with no wallet connected', () => {
+    render(<BodyComponent />);
+    expect(useLiveUpdates).toHaveBeenCalledWith(undefined);
   });
 });

@@ -12,9 +12,9 @@ export function createQueryClient() {
       queries: {
         // A local node either answers quickly or is down; don't keep retrying.
         retry: 1,
-        // Chain state only changes through this app's own writes (which
-        // refresh) and, later, live event updates (#21). Refetching on focus
-        // would also fire whenever a wallet popup closes.
+        // Player data is refreshed by this app's own writes and by contract
+        // events (useLiveUpdates). Refetching on focus would also fire
+        // whenever a wallet popup closes.
         refetchOnWindowFocus: false,
       },
     },

@@ -1,4 +1,5 @@
 import {
+  isAddress,
   isAddressEqual,
   parseEventLogs,
   TransactionReceiptNotFoundError,
@@ -337,6 +338,34 @@ export async function revealGuess(
 // client otherwise reuses a block number for a few seconds.
 export async function getLatestBlockNumber(): Promise<bigint> {
   return publicClient.getBlockNumber({ cacheTime: 0 });
+}
+
+// Live updates (#21): calls onPlayers with every player named in new events
+// of this contract (a transfer's sender and recipient, a grant's member, a
+// player's game), each once per batch. Covers changes made by others, which
+// no write from this page refreshes. Returns the function that stops it.
+export function watchPlayerChanges(
+  onPlayers: (players: Address[]) => void,
+  onError: (error: Error) => void,
+): () => void {
+  return publicClient.watchContractEvent({
+    ...scoreSystem,
+    onLogs: (logs) => {
+      const players = new Map<string, Address>();
+      for (const log of logs) {
+        // Every address in an event's args is a player (OpenZeppelin's
+        // ownership events name owners, who are refetched only if on screen).
+        // A log viem couldn't decode has no args.
+        for (const value of Object.values(log.args ?? {})) {
+          if (typeof value === "string" && isAddress(value, { strict: false })) {
+            players.set(value.toLowerCase(), value);
+          }
+        }
+      }
+      if (players.size > 0) onPlayers([...players.values()]);
+    },
+    onError,
+  });
 }
 
 // The game's outcome from its mined receipt (also used by "Check again").

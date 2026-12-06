@@ -4,6 +4,7 @@ import { anvil } from 'viem/chains';
 import { chainConfig } from '../../blockchain/chainConfig';
 import { registerPlayer } from '../../blockchain/contractFunctions';
 import { useGameConfig } from '../../hooks/useGameConfig';
+import { useLiveUpdates } from '../../hooks/useLiveUpdates';
 import { usePlayerData } from '../../hooks/usePlayerData';
 import { writeKey } from '../../blockchain/pendingWrites';
 import { useTransaction } from '../../hooks/useTransaction';
@@ -107,6 +108,10 @@ export function BodyComponent({ address }: BodyProps) {
     retry,
   } = useGameConfig();
   const { player, error: playerError, refresh, latestBlock } = usePlayerData(address);
+  // Changes made by others (points received, a lookup's score) show without
+  // a reload. This component is keyed by account, so the watcher is replaced
+  // on every switch.
+  useLiveUpdates(address);
   const registerTx = useTransaction(writeKey(address, 'register'));
   const [playerRetrying, setPlayerRetrying] = useState(false);
 

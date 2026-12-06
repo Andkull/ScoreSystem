@@ -1,6 +1,8 @@
 import {
   notifyManager,
   skipToken,
+  type Query,
+  type QueryClient,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -28,6 +30,28 @@ export type RefreshOptions = {
   // grant's member), whose failed refetch also counts.
   also?: readonly Address[];
 };
+
+// Re-reads the given players where they're cached (on screen), for live
+// updates. Never rejects: a failed read shows where that player is.
+export async function refetchPlayers(
+  queryClient: QueryClient,
+  players: readonly Address[],
+) {
+  const wanted = new Set(players.map((a) => a.toLowerCase()));
+  const predicate = (query: Query) => {
+    const [key, player] = query.queryKey;
+    return (
+      key === PLAYERS_KEY[0] &&
+      typeof player === "string" &&
+      wanted.has(player.toLowerCase())
+    );
+  };
+  // A read already in flight may predate this event's block: invalidating
+  // cancels it and reads again. A write's refresh waiting on that read
+  // isn't cut short: TanStack hands it the new read's result instead.
+  // useLiveUpdates.test.ts guards this.
+  await queryClient.invalidateQueries({ predicate });
+}
 
 export function usePlayerData(address?: Address) {
   const queryClient = useQueryClient();
