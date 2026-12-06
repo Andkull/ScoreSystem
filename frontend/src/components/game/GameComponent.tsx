@@ -335,7 +335,11 @@ export function GameComponent({
       }
     >
       <div className='gameConsole'>
-        {resting ? (
+        {revealMode ? (
+          /* A guess is in: where it is kept and what to do with it comes
+             first, not how to pick one. */
+          <p className='description'>{lockedInHint ?? 'Revealing your guess.'}</p>
+        ) : resting ? (
           <p className='description'>
             {cooldownLine}
             {winReward !== undefined && ` A right guess pays ${pointsLabel(winReward)}.`}
@@ -373,7 +377,6 @@ export function GameComponent({
         )}
       </div>
 
-      {lockedInHint && <p className='txHint'>{lockedInHint}</p>}
       {/* Always mounted, so a message appearing here is announced. */}
       <div role='status'>
         {commitWarning && <p className='txWarning'>{commitWarning}</p>}

@@ -139,7 +139,7 @@ export function AdminComponent({ account, onGiven, maxGrant }: AdminProps) {
             min='1'
             max={maxGrant.toString()}
             step='1'
-            placeholder='Amount of points'
+            placeholder='Points'
             aria-invalid={amountError ? true : undefined}
             aria-describedby={amountError ? 'adminAmount-error' : undefined}
             value={amountInput}

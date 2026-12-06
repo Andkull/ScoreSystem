@@ -206,6 +206,7 @@ describe('GameComponent', () => {
     it('needs a number before Lock in guess is enabled', async () => {
       const { user } = renderGame();
       expect(screen.getByText('Ready to play')).toBeInTheDocument();
+      expect(screen.getByText(`${DESCRIPTION} Guess correctly and earn 7 points.`)).toBeInTheDocument();
       // Where the guess is kept is said once it is locked in, not here.
       expect(screen.queryByText(/saved here|forfeit/)).not.toBeInTheDocument();
       // The card's status area is there before anything goes wrong, so a
@@ -807,9 +808,10 @@ describe('GameComponent', () => {
         latestBlock: COMMIT_BLOCK,
         winReward: 1n,
       });
-      expect(
-        screen.getByText(`${DESCRIPTION} Guess correctly and earn 1 point.`),
-      ).toBeInTheDocument();
+      // With a guess in, the console leads with where it is kept, not with
+      // how to pick one.
+      expect(screen.getByText(NO_COUNT_HINT(2))).toHaveClass('description');
+      expect(screen.queryByText(DESCRIPTION, { exact: false })).not.toBeInTheDocument();
       await user.click(revealButton());
       expect(await screen.findByText('You won! +1 point')).toBeInTheDocument();
     });

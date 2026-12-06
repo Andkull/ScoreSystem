@@ -132,7 +132,7 @@ export function TransferComponent({
             type='number'
             min='1'
             step='1'
-            placeholder='Amount of points'
+            placeholder='Points'
             disabled={known && !registered}
             value={amountInput}
             onChange={(e) => {
