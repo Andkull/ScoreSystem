@@ -553,6 +553,7 @@ contract ScoreSystemTest is Test {
 
     /// The number playGame will draw for `who` in the current block (the predictable draw that #2 replaces).
     function _winningGuess(address who) internal view returns (uint256) {
+        // forge-lint: disable-next-line(weak-prng)
         return (uint256(keccak256(abi.encodePacked(block.timestamp, who))) % 3) + 1;
     }
 
