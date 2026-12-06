@@ -101,7 +101,11 @@ function ChainAlert({ error, retrying, onRetry }: ChainAlertProps) {
       {/* Keyed on the attempt: a retry that fails again mounts a new alert,
           which screen readers announce again. */}
       <div role='alert' key={error.attempt}>
-        <h2 id='chainAlert-title'>{title}</h2>
+        {/* Not a heading: it sits above the board, whose headline is the
+            page's first (h1). */}
+        <p id='chainAlert-title' className='signTitle'>
+          {title}
+        </p>
         <p className='txError'>{text}</p>
       </div>
       <RetryButton busy={retrying} onRetry={onRetry} />
@@ -189,10 +193,13 @@ export function BodyComponent({
   const isAdmin = Boolean(
     address && config && isAddressEqual(address, config.owner),
   );
-  // The calm zone, under the game. Neither card shows on the way in, where
-  // the step's action is the only one; the admin needs no registration.
+  // The calm zone, under the game. Sending points isn't offered on the way
+  // in, where the step's action is the only one. The owner's desk needs no
+  // registration and stays through every step once the account is known to
+  // be the owner: a step change (a wrong network, a failed read) must not
+  // drop a half-typed grant. Its button is in the secondary skin.
   const showTransfer = playing && hadPoints;
-  const showAdmin = isAdmin && config && (playing || step === 'register');
+  const adminConfig = isAdmin ? config : undefined;
 
   async function handleRegister() {
     // Busy: the button is aria-disabled (not disabled) so it keeps focus.
@@ -242,6 +249,7 @@ export function BodyComponent({
             registering={registerTx.pending}
             canRegister={registerTx.canRun}
             registerDescription={registerTx.sendDescription}
+            loadFailed={Boolean(playerError)}
             onRegister={() => void handleRegister()}
           />
         </Board>
@@ -289,7 +297,7 @@ export function BodyComponent({
         <Rules config={config} />
       )}
 
-      {(showTransfer || showAdmin) && (
+      {(showTransfer || adminConfig) && (
         <section className='desk' aria-labelledby='desk-title'>
           <h2 id='desk-title' className='deskTitle'>
             Points desk
@@ -302,11 +310,11 @@ export function BodyComponent({
                 onTransferred={refresh}
               />
             )}
-            {showAdmin && (
+            {adminConfig && (
               <AdminComponent
                 account={address}
                 onGiven={refresh}
-                maxGrant={config.maxAdminGrant}
+                maxGrant={adminConfig.maxAdminGrant}
               />
             )}
           </div>

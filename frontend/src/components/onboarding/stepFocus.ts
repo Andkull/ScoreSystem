@@ -1,4 +1,11 @@
-import { createContext, useContext, useLayoutEffect, type RefObject } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type RefObject,
+} from 'react';
 
 // Keyboard focus across a step change. When a step's action (Connect,
 // Switch) had focus as the step went away, its button is gone and focus
@@ -9,6 +16,29 @@ import { createContext, useContext, useLayoutEffect, type RefObject } from 'reac
 // The flag lives above the account-keyed page body (App), because a
 // successful connect remounts that whole subtree.
 export const StepFocusContext = createContext<RefObject<boolean>>({ current: false });
+
+// The flag itself, for the component that provides the context. A hand-off
+// can wait (through the read of the player's record, which may fail and sit
+// there for minutes): it is given up as soon as the user presses a key or
+// clicks, so a heading that turns up later doesn't pull them back. Not on
+// `focusin`: that also fires when the tab gets focus back from the wallet's
+// own window. The press that starts a step's action comes before the action
+// goes away, so it never clears the hand-off it leads to.
+export function useStepFocusFlag(): RefObject<boolean> {
+  const flagRef = useRef(false);
+  useEffect(() => {
+    const giveUp = () => {
+      flagRef.current = false;
+    };
+    document.addEventListener('pointerdown', giveUp, true);
+    document.addEventListener('keydown', giveUp, true);
+    return () => {
+      document.removeEventListener('pointerdown', giveUp, true);
+      document.removeEventListener('keydown', giveUp, true);
+    };
+  }, []);
+  return flagRef;
+}
 
 // For the action that goes away. A layout cleanup of the component that
 // unmounts runs while its button is still in the document, so it can still

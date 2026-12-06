@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { chainConfig } from './blockchain/chainConfig';
@@ -6,7 +6,7 @@ import type { PlayerData } from './blockchain/contractFunctions';
 import { useGameConfig } from './hooks/useGameConfig';
 import { usePlayerData } from './hooks/usePlayerData';
 import { playerData } from './test/fixtures';
-import { installWallet, WALLET_ACCOUNT } from './test/wallet';
+import { emitChainChanged, installWallet, WALLET_ACCOUNT } from './test/wallet';
 
 // The whole page with the real cards: #25's rule is that every step on the
 // way to the first guess offers exactly one primary action, and a stubbed
@@ -129,5 +129,19 @@ describe('App onboarding: one primary action per step', () => {
     expect(screen.getByRole('button', { name: 'Transfer Points' }).getAttribute('aria-describedby')).toContain(reasonId);
     expect(lockIn).toBeInTheDocument();
     expect(screen.getByText(WALLET_ACCOUNT.slice(0, 6), { exact: false })).toBeInTheDocument();
+  });
+
+  it('after a switch from the notice above the game, focus moves to the board headline', async () => {
+    installWallet('0x1');
+    setPlayer(playerData({ score: 20n }));
+    render(<App />);
+    const switchButton = await screen.findByRole('button', { name: `Switch to ${APP_NAME}` });
+    switchButton.focus();
+
+    // The wallet confirms the switch: the notice goes, the game stays.
+    act(() => emitChainChanged(APP_HEX));
+
+    expect(screen.queryByRole('button', { name: /Switch to/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Pick one' })).toHaveFocus();
   });
 });

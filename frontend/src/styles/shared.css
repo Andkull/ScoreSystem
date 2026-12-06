@@ -9,7 +9,8 @@
     box-shadow: var(--elevation-none);
 }
 
-.card h2 {
+.card h2,
+.card .signTitle {
     margin-top: var(--space-0-5);
     font-size: var(--text-xl);
 }

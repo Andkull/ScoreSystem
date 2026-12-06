@@ -12,7 +12,10 @@ type NetworkBannerProps = {
   notice?: WalletNotice;
   // Handles its own failures (useNetwork), reporting them through `notice`.
   onSwitch: () => Promise<void>;
-  // Takes focus when the step before this one hands over (stepFocus).
+  // Given by the switch step, inside the board: the title is then that
+  // step's heading and takes focus when the step before hands over
+  // (stepFocus). Without it this is the notice above the game, and the title
+  // is plain text: a heading there would come before the page's h1.
   headingRef?: Ref<HTMLHeadingElement>;
 };
 
@@ -35,14 +38,29 @@ export function NetworkBanner({
 
   return (
     <section className='networkBanner' aria-labelledby='networkBanner-title'>
-      <div role='alert'>
-        <h2 id='networkBanner-title' tabIndex={-1} ref={headingRef}>
-          Wrong network
-        </h2>
-        <p id={WRONG_NETWORK_HINT_ID}>
-          Your wallet is on {networkName(chainId)}. ScoreSystem runs on {appName} (chain{' '}
-          {chainConfig.chainId}), so sending is paused until you switch.
-        </p>
+      <div>
+        {/* Outside the alert: a title that takes focus is read then, and
+            would be read a second time as part of the alert. */}
+        {headingRef ? (
+          <h2
+            id='networkBanner-title'
+            className='networkBannerTitle'
+            tabIndex={-1}
+            ref={headingRef}
+          >
+            Wrong network
+          </h2>
+        ) : (
+          <p id='networkBanner-title' className='networkBannerTitle signTitle'>
+            Wrong network
+          </p>
+        )}
+        <div role='alert'>
+          <p id={WRONG_NETWORK_HINT_ID}>
+            Your wallet is on {networkName(chainId)}. ScoreSystem runs on {appName} (chain{' '}
+            {chainConfig.chainId}), so sending is paused until you switch.
+          </p>
+        </div>
       </div>
       {/* aria-disabled rather than disabled while the wallet prompt is
           open, so keyboard focus stays on the button. */}

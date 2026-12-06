@@ -202,3 +202,22 @@ describe('TransferComponent transaction lifecycle', () => {
     expect(first.onTransferred).not.toHaveBeenCalled();
   });
 });
+
+describe('TransferComponent while the player could not be read', () => {
+  beforeEach(() => {
+    vi.mocked(useMemberLookup).mockReturnValue({ member: MEMBER, data: undefined, error: undefined });
+  });
+
+  it("keeps what was typed editable and says why nothing can be sent, without inventing a balance", async () => {
+    const user = userEvent.setup();
+    render(<TransferComponent address={ADDRESS} player={undefined} onTransferred={async () => {}} />);
+
+    const amount = screen.getByLabelText('Amount');
+    expect(amount).toBeEnabled();
+    await user.type(amount, '5');
+
+    expect(screen.queryByText(/You only have/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Can't read your points right now/)).toBeInTheDocument();
+    expect(sendButton()).toBeDisabled();
+  });
+});

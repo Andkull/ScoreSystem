@@ -7,16 +7,16 @@
     gap: var(--space-4);
 }
 
-.networkBanner h2 {
+.networkBannerTitle {
     color: var(--color-danger);
     font-size: var(--text-xl);
 }
 
-.networkBanner h2:focus {
+.networkBannerTitle:focus {
     outline: none;
 }
 
-.networkBanner p[id] {
+.networkBanner [role='alert'] > p[id] {
     max-width: var(--width-copy);
     margin-top: var(--space-1-5);
     font-size: var(--text-md);

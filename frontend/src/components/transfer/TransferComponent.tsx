@@ -36,6 +36,10 @@ export function TransferComponent({
       ? transferTx.status.result
       : undefined;
 
+  // Undefined after a failed read of a player already seen (BodyComponent
+  // keeps this card): the form stays editable, nothing is sent, and no
+  // balance is made up.
+  const known = player !== undefined;
   const registered = player?.registered ?? false;
   const score = player?.score ?? 0n;
 
@@ -48,7 +52,7 @@ export function TransferComponent({
   let amountError: string | undefined;
   if (amountInput.trim() && amount === undefined) {
     amountError = 'Enter a whole number of points greater than 0.';
-  } else if (amount !== undefined && amount > score) {
+  } else if (known && amount !== undefined && amount > score) {
     amountError = `You only have ${score.toString()} points.`;
   }
 
@@ -99,7 +103,7 @@ export function TransferComponent({
         placeholder='0x...'
         autoComplete='off'
         spellCheck={false}
-        disabled={!registered}
+        disabled={known && !registered}
         aria-invalid={recipientError ? true : undefined}
         aria-describedby={recipientError ? 'transferRecipient-error' : undefined}
         value={recipientInput}
@@ -122,7 +126,7 @@ export function TransferComponent({
         min='1'
         step='1'
         placeholder='Amount of points'
-        disabled={!registered}
+        disabled={known && !registered}
         value={amountInput}
         onChange={(e) => {
           setAmountInput(e.target.value);
@@ -130,6 +134,11 @@ export function TransferComponent({
         }}
       />
       {amountError && <p className='txError fieldMessage'>{amountError}</p>}
+      {!known && (
+        <p className='txHint fieldMessage'>
+          Can't read your points right now, so nothing can be sent yet.
+        </p>
+      )}
 
       <button
         type='submit'

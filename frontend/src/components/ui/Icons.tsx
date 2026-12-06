@@ -20,28 +20,6 @@ function Icon({ children, size = 18 }: { children: ReactNode; size?: number }) {
 
 type IconProps = { size?: number };
 
-export function DiceIcon({ size }: IconProps) {
-  return (
-    <Icon size={size}>
-      <rect x='3' y='3' width='18' height='18' rx='4' />
-      <circle cx='8.5' cy='8.5' r='1.2' fill='currentColor' stroke='none' />
-      <circle cx='15.5' cy='8.5' r='1.2' fill='currentColor' stroke='none' />
-      <circle cx='12' cy='12' r='1.2' fill='currentColor' stroke='none' />
-      <circle cx='8.5' cy='15.5' r='1.2' fill='currentColor' stroke='none' />
-      <circle cx='15.5' cy='15.5' r='1.2' fill='currentColor' stroke='none' />
-    </Icon>
-  );
-}
-
-export function UserIcon({ size }: IconProps) {
-  return (
-    <Icon size={size}>
-      <circle cx='12' cy='8' r='4' />
-      <path d='M4 21a8 8 0 0 1 16 0' />
-    </Icon>
-  );
-}
-
 export function TransferIcon({ size }: IconProps) {
   return (
     <Icon size={size}>

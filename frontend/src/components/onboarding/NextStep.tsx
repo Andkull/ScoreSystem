@@ -40,6 +40,9 @@ type NextStepProps = {
   canRegister: boolean;
   registerDescription?: string;
   onRegister: () => void;
+  // The read of the player's record failed: the wait says so, instead of
+  // still claiming to read. The retry is under the board (BodyComponent).
+  loadFailed?: boolean;
 };
 
 type ConnectActionProps = Pick<NextStepProps, 'connecting' | 'onConnect'>;
@@ -85,6 +88,11 @@ const COPY: Record<Exclude<NextStepProps['step'], 'switch'>, { title: string; te
   },
 };
 
+const LOAD_FAILED_COPY = {
+  title: "Couldn't read your record",
+  text: "Your player record didn't load, so the next step isn't known yet. Retry, just below.",
+};
+
 // The board's console while there is something to do before the first guess:
 // where the visitor is on the way in, and the one thing to do next. Exactly
 // one primary action per step (none while the player's record loads).
@@ -98,10 +106,14 @@ export function NextStep({
   canRegister,
   registerDescription,
   onRegister,
+  loadFailed = false,
 }: NextStepProps) {
   const headingRef = useRef<HTMLHeadingElement>(null);
-  // Nothing to say while loading: the step after it takes the focus.
-  useHandoffTarget(headingRef, step, step !== 'loading');
+  const stuck = step === 'loading' && loadFailed;
+  // Nothing to say while loading: the step after it takes the focus. A
+  // failed read is something to say.
+  useHandoffTarget(headingRef, stuck ? 'stuck' : step, step !== 'loading' || stuck);
+  const copy = step === 'switch' ? undefined : stuck ? LOAD_FAILED_COPY : COPY[step];
 
   const current = STEP_ORDER.indexOf(RAIL_STEP[step]);
 
@@ -135,13 +147,13 @@ export function NextStep({
           headingRef={headingRef}
         />
       ) : (
-        step !== 'switch' && (
+        copy && (
           <div className='stepBody'>
             <div>
               <h2 ref={headingRef} tabIndex={-1}>
-                {COPY[step].title}
+                {copy.title}
               </h2>
-              <p className='stepText'>{COPY[step].text}</p>
+              <p className='stepText'>{copy.text}</p>
             </div>
 
             {step === 'install' && (

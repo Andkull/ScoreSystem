@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { TransactionReceipt } from 'viem';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -571,12 +571,53 @@ describe('BodyComponent game-first layout', () => {
     expect(screen.getByTestId('transfer-card')).toBeInTheDocument();
   });
 
-  it('shows the admin desk to an owner who has not registered, not before the network is right', () => {
+  it('keeps the admin desk mounted for the owner through every step change', () => {
     playerState(playerData({ registered: false }));
     const { rerender } = render(<Body address={OWNER} />);
-    expect(screen.getByTestId('admin-panel')).toBeInTheDocument();
+    const desk = screen.getByTestId('admin-panel');
+
+    // A wrong network, then a failed read: the same element stays, so a
+    // half-typed grant in it does too.
     rerender(<Body address={OWNER} network={WRONG} />);
-    expect(screen.queryByTestId('admin-panel')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Switch to Anvil' })).toBeInTheDocument();
+    expect(screen.getByTestId('admin-panel')).toBe(desk);
+
+    playerState(undefined, 'The chain did not answer.');
+    rerender(<Body address={OWNER} />);
+    expect(screen.getByTestId('admin-panel')).toBe(desk);
+
+    playerState(playerData());
+    rerender(<Body address={OWNER} />);
+    expect(screen.getByTestId('game-card')).toBeInTheDocument();
+    expect(screen.getByTestId('admin-panel')).toBe(desk);
+  });
+
+  it("says the record didn't load instead of still reading it, with the retry under the board", () => {
+    playerState(undefined, 'The chain did not answer.');
+    render(<Body address={PLAYER} />);
+    expect(screen.getByRole('heading', { level: 2, name: "Couldn't read your record" })).toBeInTheDocument();
+    expect(screen.queryByText(/Reading your record/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Could not load player data/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+
+  it("puts no heading before the board's headline: notices above it are titled in plain text", () => {
+    vi.mocked(useGameConfig).mockReturnValue(
+      configState({
+        config: undefined,
+        error: { unreachable: true, message: 'fetch failed', attempt: 1 },
+      }),
+    );
+    render(<Body address={PLAYER} />);
+    expect(screen.getByRole('region', { name: "Can't reach the local chain" })).toBeInTheDocument();
+    expect(screen.getAllByRole('heading')[0].tagName).toBe('H1');
+  });
+
+  it('titles the wrong-network notice above the game in plain text too', () => {
+    playerState(playerData());
+    render(<Body address={PLAYER} network={WRONG} />);
+    const notice = screen.getByRole('region', { name: 'Wrong network' });
+    expect(within(notice).queryByRole('heading')).not.toBeInTheDocument();
   });
 
   it('keeps the register outcome the same element as the steps give way to the game', async () => {

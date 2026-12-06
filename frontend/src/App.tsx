@@ -1,10 +1,10 @@
-import { useMemo, useRef } from 'react'
+import { useMemo } from 'react'
 import './styles/index.css'
 import { scoreSystemAddress } from './blockchain/contract'
 import { chain, hasWallet } from './blockchain/viem'
 import { BodyComponent } from './components/body/BodyComponent'
 import { HeaderComponent } from './components/header/HeaderComponent'
-import { StepFocusContext } from './components/onboarding/stepFocus'
+import { StepFocusContext, useStepFocusFlag } from './components/onboarding/stepFocus'
 import { useNetwork } from './hooks/useNetwork'
 import { useWallet } from './hooks/useWallet'
 import { SceneMount } from './scene/SceneMount'
@@ -28,7 +28,7 @@ function App() {
 
   // Whether a step's action had keyboard focus as it went away (stepFocus).
   // Here, above the account-keyed body: connecting remounts that subtree.
-  const stepFocus = useRef(false)
+  const stepFocus = useStepFocusFlag()
 
   return <WriteGateContext value={writeGate}>
   <StepFocusContext value={stepFocus}>

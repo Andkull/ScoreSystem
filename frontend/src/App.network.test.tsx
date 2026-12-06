@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { chainConfig } from './blockchain/chainConfig';
@@ -120,6 +121,40 @@ describe('App network guard', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Connect wallet' }));
 
     expect(await screen.findByRole('heading', { name: 'Register to play' })).toHaveFocus();
+  });
+
+  it('hands focus over the same way under StrictMode, as the app runs', async () => {
+    installWallet(APP_HEX, { accounts: [] });
+    vi.mocked(connectWallet).mockResolvedValue(WALLET_ACCOUNT);
+    render(<App />, { wrapper: StrictMode });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Connect wallet' }));
+
+    expect(await screen.findByRole('heading', { name: 'Register to play' })).toHaveFocus();
+  });
+
+  it('gives the hand-off up when the user presses a key while their record loads', async () => {
+    installWallet(APP_HEX, { accounts: [] });
+    vi.mocked(connectWallet).mockResolvedValue(WALLET_ACCOUNT);
+    const loaded = vi.mocked(usePlayerData).getMockImplementation()!;
+    vi.mocked(usePlayerData).mockReturnValue({
+      latestBlock: undefined,
+      player: undefined,
+      error: undefined,
+      refresh: vi.fn(async () => {}),
+    });
+    const { rerender } = render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Connect wallet' }));
+    await screen.findByRole('heading', { name: 'Finding your player' });
+
+    // The read is slow; the user scrolls on with the keyboard. The step that
+    // lands later doesn't pull focus to itself.
+    await userEvent.keyboard('{ArrowDown}');
+    vi.mocked(usePlayerData).mockImplementation(loaded);
+    rerender(<App />);
+
+    expect(screen.getByRole('heading', { name: 'Register to play' })).not.toHaveFocus();
+    expect(document.body).toHaveFocus();
   });
 
   it('asks to connect first when the wallet is on the wrong chain with no account', async () => {
