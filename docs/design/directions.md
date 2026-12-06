@@ -1,8 +1,8 @@
 # Design directions for the v2.3 redesign (#23)
 
-Three directions for the owner to choose from. Each one is a different idea of what the daily guess *is*, not a colour swap. References are the five screenshots and `notes.md` in [`references/`](references/); nothing here reuses Apechain's assets, blue, wordmark or layouts.
+Three directions were put to the owner. Each one is a different idea of what the daily guess *is*, not a colour swap. References are the five screenshots and `notes.md` in [`references/`](references/); nothing here reuses Apechain's assets, blue, wordmark or layouts.
 
-**Status:** waiting for the owner's pick. The choice is then recorded with `/decide`.
+**Status:** decided on 2026-12-06. The owner chose **C, The Board**, with the fonts committed to the repo as `woff2` files (no font packages). Directions A and B are kept below as the options considered.
 
 ## What every direction has to carry
 
