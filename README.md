@@ -12,7 +12,7 @@ An on-chain daily guessing game. Players register, guess a number once every 24 
 - **Point transfers** – send points to any registered member, with the address, membership and balance checked as you type.
 - **Rewards** – a progress bar tracks your way to 50 points, then redeem them for a T-shirt (one per player).
 - **Admin panel** – shown only to the contract admin, for awarding points to members.
-- **Readable errors** – contract reverts ("Cooldown active", "Not enough points"), wallet rejections and wrong-network errors appear as plain messages in the UI.
+- **Readable errors** – the contract reverts with custom errors, which the UI turns into plain messages ("You can play again in 3h 12m", "You need 50 points but have 40"), along with wallet rejections and wrong-network errors.
 
 ## Tech stack
 

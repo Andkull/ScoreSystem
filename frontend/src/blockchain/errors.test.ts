@@ -3,37 +3,163 @@ import {
   ContractFunctionExecutionError,
   ContractFunctionRevertedError,
   encodeErrorResult,
+  type Hex,
   UserRejectedRequestError,
 } from 'viem';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { scoreSystemAbi } from './abi';
 import { getErrorMessage } from './errors';
 
 // A revert as viem reports it from simulateContract: the decoded revert,
 // wrapped in the execution error for the function that was called.
-function revertWith(reason: string) {
-  const data = encodeErrorResult({
-    abi: [
-      {
-        type: 'error',
-        name: 'Error',
-        inputs: [{ name: 'message', type: 'string' }],
-      },
-    ],
-    errorName: 'Error',
-    args: [reason],
-  });
+// `tamper` edits the decoded revert, to simulate data viem never produces today.
+function revertWithData(
+  data: Hex,
+  tamper?: (revert: ContractFunctionRevertedError) => void,
+) {
   const revert = new ContractFunctionRevertedError({
     abi: scoreSystemAbi,
     data,
     functionName: 'transferPoints',
   });
+  tamper?.(revert);
   return new ContractFunctionExecutionError(revert, {
     abi: scoreSystemAbi,
     functionName: 'transferPoints',
     args: ['0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC', 20n],
   });
 }
+
+// A revert with a plain `revert("...")` string, as older contracts do.
+function revertWith(reason: string) {
+  return revertWithData(
+    encodeErrorResult({
+      abi: [
+        {
+          type: 'error',
+          name: 'Error',
+          inputs: [{ name: 'message', type: 'string' }],
+        },
+      ],
+      errorName: 'Error',
+      args: [reason],
+    }),
+  );
+}
+
+// A revert with one of ScoreSystem's custom errors, encoded from the real ABI.
+// Names and args come from it.each tables, so they're loosely typed here;
+// encodeErrorResult still throws if they don't match the ABI.
+function revertWithCustom(errorName: string, args: readonly unknown[] = []) {
+  return revertWithData(
+    encodeErrorResult({
+      abi: scoreSystemAbi,
+      errorName,
+      args,
+    } as Parameters<typeof encodeErrorResult>[0]),
+  );
+}
+
+// 2026-01-01T12:00:00Z, in ms and in seconds.
+const NOW_MS = 1_767_268_800_000;
+const NOW_S = BigInt(NOW_MS / 1000);
+const MEMBER = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC';
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe('getErrorMessage: ScoreSystem custom errors', () => {
+  it.each([
+    ['NotAdmin', [], 'Only the admin can do this.'],
+    ['NotRegistered', [], 'Register in your profile first.'],
+    ['AlreadyRegistered', [], "You're already registered."],
+    ['InvalidGuess', [4n], 'Pick a number between 1 and 3.'],
+    ['ReceiverNotMember', [MEMBER], "This address isn't a registered member."],
+    ['InsufficientPoints', [10n, 20n], 'You need 20 points but have 10.'],
+    ['InsufficientPoints', [49n, 50n], 'You need 50 points but have 49.'],
+    ['TshirtAlreadyClaimed', [], "You've already claimed your T-shirt."],
+    ['ZeroAmount', [], 'Enter a whole number of points greater than 0.'],
+    ['SelfTransfer', [], "You can't send points to yourself."],
+  ])('%s(%o) → %s', (name, args, message) => {
+    expect(getErrorMessage(revertWithCustom(name, args), NOW_MS)).toBe(message);
+  });
+
+  it.each([
+    [3n * 3600n + 12n * 60n, 'You can play again in 3h 12m.'],
+    // Rounds up, so the countdown never says "now" too early.
+    [3n * 3600n + 11n * 60n + 1n, 'You can play again in 3h 12m.'],
+    [24n * 3600n, 'You can play again in 24h.'],
+    [5n * 60n, 'You can play again in 5m.'],
+    [30n, 'You can play again in less than a minute.'],
+    // The chain's clock can run ahead of ours.
+    [0n, 'Your cooldown just ended. Try again.'],
+    [-90n, 'Your cooldown just ended. Try again.'],
+  ])('CooldownActive %ss ahead → %s', (secondsAhead, message) => {
+    const error = revertWithCustom('CooldownActive', [NOW_S + secondsAhead]);
+    expect(getErrorMessage(error, NOW_MS)).toBe(message);
+  });
+
+  it('uses the current time when none is given', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW_MS);
+    const error = revertWithCustom('CooldownActive', [NOW_S + 3600n]);
+    expect(getErrorMessage(error)).toBe('You can play again in 1h.');
+  });
+
+  it.each([
+    ['CooldownActive', [NOW_S + 60n]],
+    ['InsufficientPoints', [10n, 20n]],
+  ])('falls back when %s arrives without its args', (name, args) => {
+    const error = revertWithData(
+      encodeErrorResult({
+        abi: scoreSystemAbi,
+        errorName: name,
+        args,
+      } as Parameters<typeof encodeErrorResult>[0]),
+      (revert) => {
+        Object.assign(revert, { data: { ...revert.data, args: [] } });
+      },
+    );
+    const message = getErrorMessage(error, NOW_MS);
+    expect(message).toBe("The contract returned an error this app doesn't recognize. Try refreshing the page.");
+    expect(message).not.toMatch(/NaN|undefined/);
+  });
+
+  it('finds the custom error when viem wraps it in a call error', () => {
+    const inner = revertWithCustom('ZeroAmount');
+    const outer = new BaseError('Execution reverted', { cause: inner });
+    expect(getErrorMessage(outer)).toBe('Enter a whole number of points greater than 0.');
+  });
+
+  it('never shows a raw selector for an error the ABI does not know', () => {
+    const message = getErrorMessage(revertWithData('0xdeadbeef'));
+    expect(message).toBe("The contract returned an error this app doesn't recognize. Try refreshing the page.");
+    expect(message).not.toMatch(/0x/i);
+  });
+
+  it('has a message for every error in the ABI', () => {
+    const names = scoreSystemAbi
+      .filter((item) => item.type === 'error')
+      .map((item) => item.name);
+    // Deliberately pinned: adding a contract error should be a conscious
+    // change here too, not only a new entry in the message table.
+    expect(names).toHaveLength(10);
+    for (const name of names) {
+      const item = scoreSystemAbi.find(
+        (entry) => entry.type === 'error' && entry.name === name,
+      );
+      // Zero-valued args of the right type, enough to encode the error.
+      const args = item && 'inputs' in item
+        ? item.inputs.map((input) => (input.type === 'address' ? MEMBER : 0n))
+        : [];
+      const message = getErrorMessage(revertWithCustom(name, args), NOW_MS);
+      expect(message, name).not.toMatch(/0x|revert|signature/i);
+      expect(message, name).not.toBe("The contract returned an error this app doesn't recognize. Try refreshing the page.");
+    }
+  });
+});
 
 describe('getErrorMessage', () => {
   it("shows the contract's revert reason", () => {
@@ -44,7 +170,7 @@ describe('getErrorMessage', () => {
 
   it('explains a rejected wallet prompt in plain words', () => {
     const error = new UserRejectedRequestError(new Error('User denied'));
-    expect(getErrorMessage(error)).toBe('Transaction rejected in wallet');
+    expect(getErrorMessage(error)).toBe('Transaction rejected in wallet.');
   });
 
   it('finds a wallet rejection wrapped in a contract call error', () => {
@@ -52,7 +178,7 @@ describe('getErrorMessage', () => {
       new UserRejectedRequestError(new Error('User denied')),
       { abi: scoreSystemAbi, functionName: 'buyTshirt', args: [] },
     );
-    expect(getErrorMessage(error)).toBe('Transaction rejected in wallet');
+    expect(getErrorMessage(error)).toBe('Transaction rejected in wallet.');
   });
 
   it('describes a revert that has no reason', () => {
@@ -73,14 +199,45 @@ describe('getErrorMessage', () => {
     expect(getErrorMessage(error)).toBe('Something short');
   });
 
+  it('never shows a blank message for an Error without text', () => {
+    expect(getErrorMessage(new Error(''))).toBe('Something went wrong.');
+    expect(getErrorMessage(new Error('  '))).toBe('Something went wrong.');
+  });
+
   it('uses the message of a plain Error', () => {
     expect(getErrorMessage(new Error('Connect your wallet first'))).toBe(
       'Connect your wallet first',
     );
   });
 
+  it('has no side effects, since it runs during render', () => {
+    const warn = vi.spyOn(console, 'warn');
+    const error = vi.spyOn(console, 'error');
+    getErrorMessage(revertWithData('0xdeadbeef'));
+    getErrorMessage(new Error(''));
+    getErrorMessage(
+      revertWithCustom('ZeroAmount', []),
+    );
+    // A known error with missing args: the path that used to warn.
+    getErrorMessage(
+      revertWithData(
+        encodeErrorResult({
+          abi: scoreSystemAbi,
+          errorName: 'CooldownActive',
+          args: [NOW_S],
+        }),
+        (revert) => {
+          Object.assign(revert, { data: { ...revert.data, args: [] } });
+        },
+      ),
+      NOW_MS,
+    );
+    expect(warn).not.toHaveBeenCalled();
+    expect(error).not.toHaveBeenCalled();
+  });
+
   it('has a generic message for anything else', () => {
-    expect(getErrorMessage('boom')).toBe('Something went wrong');
-    expect(getErrorMessage(undefined)).toBe('Something went wrong');
+    expect(getErrorMessage('boom')).toBe('Something went wrong.');
+    expect(getErrorMessage(undefined)).toBe('Something went wrong.');
   });
 });
