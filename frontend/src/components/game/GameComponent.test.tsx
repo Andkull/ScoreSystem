@@ -8,11 +8,9 @@ import {
 } from 'viem';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { scoreSystemAbi } from '../../blockchain/abi';
-import type {
-  GameResult,
-  PlayerData,
-} from '../../blockchain/contractFunctions';
+import type { GameResult } from '../../blockchain/contractFunctions';
 import { playGame } from '../../blockchain/contractFunctions';
+import { playerData } from '../../test/fixtures';
 import { GameComponent } from './GameComponent';
 
 vi.mock('../../blockchain/contractFunctions', () => ({
@@ -21,18 +19,12 @@ vi.mock('../../blockchain/contractFunctions', () => ({
 
 const ADDRESS = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
 const ONE_DAY = 86_400n;
+// Deliberately not the contract's 10, so copy that hardcodes the reward fails.
+const WIN_REWARD = 7n;
 // Fixed "now" so countdown text is exact: 2026-01-01T12:00:00Z.
 const NOW_SECONDS = 1_767_268_800n;
 
-function player(overrides: Partial<PlayerData> = {}): PlayerData {
-  return {
-    score: 0n,
-    registered: true,
-    wonTshirt: false,
-    lastPlayed: 0n,
-    ...overrides,
-  };
-}
+const player = playerData;
 
 function renderGame(props: Partial<Parameters<typeof GameComponent>[0]> = {}) {
   const onPlayed = vi.fn(async () => {});
@@ -41,6 +33,7 @@ function renderGame(props: Partial<Parameters<typeof GameComponent>[0]> = {}) {
       address={ADDRESS}
       player={player()}
       cooldownTime={ONE_DAY}
+      winReward={WIN_REWARD}
       onPlayed={onPlayed}
       {...props}
     />,
@@ -112,29 +105,95 @@ describe('GameComponent', () => {
       expect(numberButton(2)).toHaveAttribute('aria-pressed', 'true');
       expect(playButton()).toBeEnabled();
     });
+
+    it('states the reward and cooldown read from the contract', () => {
+      renderGame({ player: player({ registered: false }), cooldownTime: 2n * ONE_DAY });
+      expect(
+        screen.getByText('Pick a number between 1 and 3. Guess correctly and earn 7 points.'),
+      ).toBeInTheDocument();
+      expect(screen.getByText('48h cooldown')).toBeInTheDocument();
+    });
+
+    it('leaves numbers out of the copy until the contract config loads', () => {
+      renderGame({
+        player: player({ registered: false }),
+        cooldownTime: undefined,
+        winReward: undefined,
+      });
+      expect(
+        screen.getByText('Pick a number between 1 and 3. Guess correctly to earn points.'),
+      ).toBeInTheDocument();
+      // No cooldown chip until the length is known: a bare "Cooldown" badge
+      // would read as "you're on cooldown".
+      expect(screen.queryByText(/cooldown/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/ready to play/i)).not.toBeInTheDocument();
+    });
+
+    it('says "point" for a reward of one', async () => {
+      vi.mocked(playGame).mockResolvedValue(WIN);
+      const { user } = renderGame({ winReward: 1n });
+      expect(
+        screen.getByText('Pick a number between 1 and 3. Guess correctly and earn 1 point.'),
+      ).toBeInTheDocument();
+
+      await user.click(numberButton(2));
+      await user.click(playButton());
+
+      expect(await screen.findByText('You won! +1 point')).toBeInTheDocument();
+    });
+
+    it('shows a cooldown that is not whole hours in full', () => {
+      renderGame({ player: player({ registered: false }), cooldownTime: 5_400n });
+      expect(screen.getByText('1h 30m 0s cooldown')).toBeInTheDocument();
+    });
+
+    it('never shows a zero-hour cooldown', () => {
+      renderGame({ player: player({ registered: false }), cooldownTime: 0n });
+      expect(screen.getByText('No cooldown')).toBeInTheDocument();
+      expect(screen.queryByText('0h cooldown')).not.toBeInTheDocument();
+    });
   });
 
   describe('cooldown', () => {
-    it('shows the exact time left and blocks play', () => {
-      renderGame({ player: player({ lastPlayed: NOW_SECONDS - 60n }) });
+    it('counts down to the contract nextPlayAt and blocks play', () => {
+      renderGame({
+        player: player({
+          lastPlayed: NOW_SECONDS - 60n,
+          nextPlayAt: NOW_SECONDS - 60n + ONE_DAY,
+        }),
+      });
       expect(screen.getByText('Next play in 23h 59m 0s')).toBeInTheDocument();
       expect(numberButton(3)).toBeDisabled();
       expect(playButton()).toBeDisabled();
     });
 
     it('is ready again exactly when the cooldown ends', () => {
-      renderGame({ player: player({ lastPlayed: NOW_SECONDS - ONE_DAY }) });
+      renderGame({
+        player: player({ lastPlayed: NOW_SECONDS - ONE_DAY, nextPlayAt: NOW_SECONDS }),
+      });
       expect(screen.getByText('Ready to play')).toBeInTheDocument();
       expect(numberButton(1)).toBeEnabled();
     });
 
-    it('waits for the cooldown length before letting a returning player play', () => {
+    it('trusts nextPlayAt, not local math on lastPlayed and cooldownTime', () => {
+      // lastPlayed + cooldownTime would say "ready"; the contract says one hour.
       renderGame({
-        player: player({ lastPlayed: NOW_SECONDS - 2n * ONE_DAY }),
+        player: player({
+          lastPlayed: NOW_SECONDS - 2n * ONE_DAY,
+          nextPlayAt: NOW_SECONDS + 3_600n,
+        }),
+      });
+      expect(screen.getByText('Next play in 1h 0m 0s')).toBeInTheDocument();
+      expect(numberButton(1)).toBeDisabled();
+    });
+
+    it('lets a returning player play before the config loads', () => {
+      renderGame({
+        player: player({ lastPlayed: NOW_SECONDS - 2n * ONE_DAY, nextPlayAt: NOW_SECONDS - ONE_DAY }),
         cooldownTime: undefined,
       });
-      expect(screen.getByText('24h cooldown')).toBeInTheDocument();
-      expect(numberButton(1)).toBeDisabled();
+      expect(screen.getByText('Ready to play')).toBeInTheDocument();
+      expect(numberButton(1)).toBeEnabled();
     });
   });
 
@@ -153,7 +212,7 @@ describe('GameComponent', () => {
       expect(screen.getByText('Waiting for confirmation...')).toBeInTheDocument();
 
       tx.resolve(WIN);
-      expect(await screen.findByText('You won! +10 points')).toBeInTheDocument();
+      expect(await screen.findByText('You won! +7 points')).toBeInTheDocument();
       expect(playButton()).toHaveTextContent('Play Game');
       expect(playGame).toHaveBeenCalledOnce();
     });
@@ -165,12 +224,23 @@ describe('GameComponent', () => {
       await user.click(numberButton(2));
       await user.click(playButton());
 
-      expect(await screen.findByText('You won! +10 points')).toBeInTheDocument();
+      expect(await screen.findByText('You won! +7 points')).toBeInTheDocument();
       expect(screen.getByText('You guessed 2, the number was 2.')).toBeInTheDocument();
       expect(playGame).toHaveBeenCalledWith(2n);
       expect(onPlayed).toHaveBeenCalledOnce();
       // The guess is cleared after a confirmed play.
       expect(numberButton(2)).toHaveAttribute('aria-pressed', 'false');
+    });
+
+    it('shows a win without a number while the reward is still loading', async () => {
+      vi.mocked(playGame).mockResolvedValue(WIN);
+      const { user } = renderGame({ winReward: undefined });
+
+      await user.click(numberButton(2));
+      await user.click(playButton());
+
+      expect(await screen.findByText('You won!')).toBeInTheDocument();
+      expect(screen.queryByText(/points$/)).not.toBeInTheDocument();
     });
 
     it('shows a loss with the correct number', async () => {
@@ -196,11 +266,11 @@ describe('GameComponent', () => {
 
       await user.click(numberButton(2));
       await user.click(playButton());
-      expect(await screen.findByText('You won! +10 points')).toBeInTheDocument();
+      expect(await screen.findByText('You won! +7 points')).toBeInTheDocument();
 
       await user.click(numberButton(1));
       await user.click(playButton());
-      expect(screen.queryByText('You won! +10 points')).not.toBeInTheDocument();
+      expect(screen.queryByText('You won! +7 points')).not.toBeInTheDocument();
       second.resolve({ won: false, guessedNumber: 1n, correctNumber: 2n });
       expect(await screen.findByText('Not this time')).toBeInTheDocument();
     });

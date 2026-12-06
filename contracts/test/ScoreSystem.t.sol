@@ -27,10 +27,12 @@ contract ScoreSystemTest is Test {
         vm.prank(user1);
         game.register();
 
-        (uint256 score, bool isMember, bool wonTshirt,) = game.getPlayerData(user1);
-        assertTrue(isMember);
-        assertEq(score, 0);
-        assertFalse(wonTshirt);
+        ScoreSystem.PlayerView memory p = game.getPlayerData(user1);
+        assertTrue(p.registered);
+        assertEq(p.score, 0);
+        assertFalse(p.wonTshirt);
+        assertEq(p.lastPlayed, 0);
+        assertEq(p.nextPlayAt, 0);
     }
 
     function test_AdminGivePoints() public {
@@ -39,7 +41,7 @@ contract ScoreSystemTest is Test {
 
         game.adminGivePoints(user1, 50);
 
-        (uint256 score,,,) = game.getPlayerData(user1);
+        uint256 score = game.getPlayerData(user1).score;
         assertEq(score, 50);
     }
 
@@ -62,8 +64,8 @@ contract ScoreSystemTest is Test {
         vm.prank(user1);
         game.transferPoints(user2, 40);
 
-        (uint256 score1,,,) = game.getPlayerData(user1);
-        (uint256 score2,,,) = game.getPlayerData(user2);
+        uint256 score1 = game.getPlayerData(user1).score;
+        uint256 score2 = game.getPlayerData(user2).score;
 
         assertEq(score1, 60);
         assertEq(score2, 40);
@@ -78,10 +80,10 @@ contract ScoreSystemTest is Test {
         vm.prank(user1);
         game.buyTshirt();
 
-        (uint256 score,, bool wonTshirt,) = game.getPlayerData(user1);
+        ScoreSystem.PlayerView memory p = game.getPlayerData(user1);
 
-        assertTrue(wonTshirt);
-        assertEq(score, 0);
+        assertTrue(p.wonTshirt);
+        assertEq(p.score, 0);
     }
 
     function test_RevertIfInsufficientPoints() public {
@@ -295,7 +297,7 @@ contract ScoreSystemTest is Test {
         vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, outsider));
         game.adminGivePoints(user1, 10);
 
-        (uint256 score,,,) = game.getPlayerData(user1);
+        uint256 score = game.getPlayerData(user1).score;
         assertEq(score, 0);
     }
 
@@ -338,8 +340,8 @@ contract ScoreSystemTest is Test {
             game.transferPoints(user2, amount);
         }
 
-        (uint256 score1,,,) = game.getPlayerData(user1);
-        (uint256 score2,,,) = game.getPlayerData(user2);
+        uint256 score1 = game.getPlayerData(user1).score;
+        uint256 score2 = game.getPlayerData(user2).score;
         assertEq(score1, balance - amount);
         assertEq(score2, amount);
         assertEq(score1 + score2, balance);
@@ -359,7 +361,7 @@ contract ScoreSystemTest is Test {
         emit ScoreSystem.PointsDistributed(user1, 50);
         game.adminGivePoints(user1, 50);
 
-        (uint256 score,,,) = game.getPlayerData(user1);
+        uint256 score = game.getPlayerData(user1).score;
         assertEq(score, 50);
     }
 
@@ -369,7 +371,7 @@ contract ScoreSystemTest is Test {
         vm.expectRevert(abi.encodeWithSelector(ScoreSystem.GrantTooLarge.selector, 51, 50));
         game.adminGivePoints(user1, 51);
 
-        (uint256 score,,,) = game.getPlayerData(user1);
+        uint256 score = game.getPlayerData(user1).score;
         assertEq(score, 0);
     }
 
@@ -404,7 +406,7 @@ contract ScoreSystemTest is Test {
             game.adminGivePoints(user1, amount);
         }
 
-        (uint256 score,,,) = game.getPlayerData(user1);
+        uint256 score = game.getPlayerData(user1).score;
         assertEq(score, amount > 0 && amount <= game.MAX_ADMIN_GRANT() ? amount : 0);
     }
 
@@ -437,7 +439,7 @@ contract ScoreSystemTest is Test {
 
         vm.prank(newOwner);
         game.adminGivePoints(user1, 10);
-        (uint256 score,,,) = game.getPlayerData(user1);
+        uint256 score = game.getPlayerData(user1).score;
         assertEq(score, 10);
     }
 
@@ -545,5 +547,156 @@ contract ScoreSystemTest is Test {
 
         assertEq(game.owner(), owner);
         assertEq(game.pendingOwner(), newOwner);
+    }
+
+    // --- Read API (#6): PlayerView, nextPlayAt and WIN_REWARD ---
+
+    /// The number playGame will draw for `who` in the current block (the predictable draw that #2 replaces).
+    function _winningGuess(address who) internal view returns (uint256) {
+        // forge-lint: disable-next-line(weak-prng)
+        return (uint256(keccak256(abi.encodePacked(block.timestamp, who))) % 3) + 1;
+    }
+
+    /// Any guess in 1..3 that differs from the draw.
+    function _losingGuess(address who) internal view returns (uint256) {
+        return (_winningGuess(who) % 3) + 1;
+    }
+
+    function test_WinRewardIsTen() public view {
+        assertEq(game.WIN_REWARD(), 10);
+    }
+
+    function test_PlayerViewForUnregistered() public view {
+        ScoreSystem.PlayerView memory p = game.getPlayerData(user1);
+        assertEq(p.score, 0);
+        assertFalse(p.registered);
+        assertFalse(p.wonTshirt);
+        assertEq(p.lastPlayed, 0);
+        assertEq(p.nextPlayAt, 0);
+    }
+
+    function test_PlayerViewAfterPlaying() public {
+        _registerWithPoints(user1, 0);
+        vm.warp(1_000_000);
+        vm.prank(user1);
+        game.playGame(_winningGuess(user1));
+
+        ScoreSystem.PlayerView memory p = game.getPlayerData(user1);
+        assertEq(p.score, game.WIN_REWARD());
+        assertTrue(p.registered);
+        assertFalse(p.wonTshirt);
+        assertEq(p.lastPlayed, 1_000_000);
+        assertEq(p.nextPlayAt, 1_000_000 + game.COOLDOWN_TIME());
+        assertEq(p.nextPlayAt, game.nextPlayAt(user1));
+    }
+
+    function test_WinAddsWinReward() public {
+        _registerWithPoints(user1, 0);
+        uint256 guess = _winningGuess(user1);
+
+        vm.expectEmit(true, false, false, true, address(game));
+        emit ScoreSystem.GamePlayed(user1, true, guess, guess);
+        vm.prank(user1);
+        game.playGame(guess);
+
+        assertEq(game.getPlayerData(user1).score, game.WIN_REWARD());
+    }
+
+    function test_LossAddsNothing() public {
+        _registerWithPoints(user1, 0);
+        uint256 guess = _losingGuess(user1);
+
+        vm.expectEmit(true, false, false, true, address(game));
+        emit ScoreSystem.GamePlayed(user1, false, guess, _winningGuess(user1));
+        vm.prank(user1);
+        game.playGame(guess);
+
+        assertEq(game.getPlayerData(user1).score, 0);
+    }
+
+    function test_NextPlayAtUnregisteredIsZero() public view {
+        // Registration is a separate gate: playGame still reverts NotRegistered.
+        assertEq(game.nextPlayAt(user1), 0);
+    }
+
+    function test_NextPlayAtNeverPlayedIsZero() public {
+        _registerWithPoints(user1, 0);
+        assertEq(game.nextPlayAt(user1), 0);
+
+        // 0 means "no cooldown": the first play goes through at once.
+        vm.prank(user1);
+        game.playGame(1);
+    }
+
+    function test_NextPlayAtJustPlayed() public {
+        _registerWithPoints(user1, 0);
+        vm.warp(1_000_000);
+        vm.prank(user1);
+        game.playGame(1);
+
+        assertEq(game.nextPlayAt(user1), 1_000_000 + 1 days);
+    }
+
+    function test_NextPlayAtMatchesCooldownRevert() public {
+        _registerWithPoints(user1, 0);
+        vm.prank(user1);
+        game.playGame(1);
+        uint256 next = game.nextPlayAt(user1);
+
+        vm.warp(next - 1);
+        vm.prank(user1);
+        vm.expectRevert(abi.encodeWithSelector(ScoreSystem.CooldownActive.selector, next));
+        game.playGame(2);
+    }
+
+    function test_NextPlayAtExactlyAtBoundary() public {
+        _registerWithPoints(user1, 0);
+        vm.prank(user1);
+        game.playGame(1);
+        uint256 next = game.nextPlayAt(user1);
+
+        vm.warp(next);
+        // Stored state only: the value does not move with the clock.
+        assertEq(game.nextPlayAt(user1), next);
+        vm.prank(user1);
+        game.playGame(2);
+
+        assertEq(game.nextPlayAt(user1), next + 1 days);
+    }
+
+    function test_NextPlayAtAfterCooldownStaysInThePast() public {
+        _registerWithPoints(user1, 0);
+        vm.prank(user1);
+        game.playGame(1);
+        uint256 next = game.nextPlayAt(user1);
+
+        vm.warp(next + 3 days);
+        assertEq(game.nextPlayAt(user1), next);
+        assertLe(game.nextPlayAt(user1), block.timestamp);
+    }
+
+    /// playGame passes the cooldown check exactly when block.timestamp >= nextPlayAt.
+    function testFuzz_NextPlayAtPredictsPlayGame(uint256 start, uint256 elapsed) public {
+        start = bound(start, 1, type(uint64).max);
+        elapsed = bound(elapsed, 0, 3 days);
+        _registerWithPoints(user1, 0);
+
+        vm.warp(start);
+        vm.prank(user1);
+        game.playGame(1);
+        uint256 next = game.nextPlayAt(user1);
+        assertEq(next, start + game.COOLDOWN_TIME());
+
+        vm.warp(start + elapsed);
+        assertEq(game.nextPlayAt(user1), next);
+        vm.prank(user1);
+        if (block.timestamp < next) {
+            vm.expectRevert(abi.encodeWithSelector(ScoreSystem.CooldownActive.selector, next));
+            game.playGame(2);
+            assertEq(game.nextPlayAt(user1), next);
+        } else {
+            game.playGame(2);
+            assertEq(game.nextPlayAt(user1), block.timestamp + game.COOLDOWN_TIME());
+        }
     }
 }

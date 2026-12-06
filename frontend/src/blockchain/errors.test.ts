@@ -2,7 +2,10 @@ import {
   BaseError,
   ContractFunctionExecutionError,
   ContractFunctionRevertedError,
+  ContractFunctionZeroDataError,
   createPublicClient,
+  decodeFunctionResult,
+  encodeAbiParameters,
   encodeErrorResult,
   type Hex,
   http,
@@ -369,5 +372,70 @@ describe('getConnectNotice', () => {
       tone: 'error',
       text: "Couldn't connect your wallet: Something went wrong.",
     });
+  });
+});
+
+// A frontend pointed at an older deployment: the call returns nothing (the
+// function doesn't exist there) or a shorter tuple than this ABI expects.
+describe('getErrorMessage: contract older than the app', () => {
+  const STALE =
+    "The contract at this address doesn't match this app. Check the contract address.";
+
+  function asReadError(cause: BaseError) {
+    return new ContractFunctionExecutionError(cause, {
+      abi: scoreSystemAbi,
+      functionName: 'getPlayerData',
+      args: ['0x70997970C51812dc3A010C7d01b50e0d17dc79C8'],
+    });
+  }
+
+  it('explains a function the deployed contract does not have', () => {
+    const error = asReadError(
+      new ContractFunctionZeroDataError({ functionName: 'WIN_REWARD' }),
+    );
+    expect(getErrorMessage(error)).toBe(STALE);
+  });
+
+  it('explains player data in the pre-v2 four-value shape', () => {
+    const oldShape = encodeAbiParameters(
+      [{ type: 'uint256' }, { type: 'bool' }, { type: 'bool' }, { type: 'uint256' }],
+      [10n, true, false, 0n],
+    );
+    let decodeError: unknown;
+    try {
+      decodeFunctionResult({
+        abi: scoreSystemAbi,
+        functionName: 'getPlayerData',
+        data: oldShape,
+      });
+    } catch (err) {
+      decodeError = err;
+    }
+    expect(decodeError).toBeInstanceOf(BaseError);
+    expect(getErrorMessage(asReadError(decodeError as BaseError))).toBe(STALE);
+  });
+
+  it('does not relabel a contract error whose arguments are cut off', () => {
+    // A known selector with truncated args: viem keeps the decode failure as
+    // the revert's cause, which must not read as an outdated deployment.
+    const full = encodeErrorResult({
+      abi: scoreSystemAbi,
+      errorName: 'CooldownActive',
+      args: [1n],
+    });
+    const truncated = full.slice(0, 10 + 32) as Hex;
+    const error = new ContractFunctionExecutionError(
+      new ContractFunctionRevertedError({
+        abi: scoreSystemAbi,
+        data: truncated,
+        functionName: 'playGame',
+      }),
+      { abi: scoreSystemAbi, functionName: 'playGame', args: [1n] },
+    );
+    const message = getErrorMessage(error);
+    expect(message).not.toBe(STALE);
+    expect(message).toBe(
+      "The contract returned an error this app doesn't recognize. Try refreshing the page.",
+    );
   });
 });
