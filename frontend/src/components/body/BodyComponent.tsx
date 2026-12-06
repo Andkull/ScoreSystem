@@ -5,6 +5,7 @@ import { chainConfig } from '../../blockchain/chainConfig';
 import { registerPlayer } from '../../blockchain/contractFunctions';
 import { useGameConfig } from '../../hooks/useGameConfig';
 import { usePlayerData } from '../../hooks/usePlayerData';
+import { writeKey } from '../../blockchain/pendingWrites';
 import { useTransaction } from '../../hooks/useTransaction';
 import { shortenAddress } from '../../utils/format';
 import { AdminComponent } from '../admin/AdminComponent';
@@ -13,6 +14,7 @@ import { RewardComponent } from '../reward/RewardComponent';
 import { TransferComponent } from '../transfer/TransferComponent';
 import { Avatar } from '../ui/Avatar';
 import { CardHeading } from '../ui/CardHeading';
+import { TxStatus } from '../ui/TxStatus';
 import { UserIcon } from '../ui/Icons';
 
 type BodyProps = {
@@ -105,7 +107,7 @@ export function BodyComponent({ address }: BodyProps) {
     retry,
   } = useGameConfig();
   const { player, error: playerError, refresh } = usePlayerData(address);
-  const registerTx = useTransaction();
+  const registerTx = useTransaction(writeKey(address, 'register'));
   const [playerRetrying, setPlayerRetrying] = useState(false);
 
   // After a successful retry its button disappears with the error, and focus
@@ -135,7 +137,7 @@ export function BodyComponent({ address }: BodyProps) {
     retried.current = true;
     setPlayerRetrying(true);
     try {
-      await refresh();
+      await refresh({ throwOnError: false });
     } catch (error) {
       // A failed read shows through playerError; this catches anything else.
       console.error('Player data retry failed', error);
@@ -160,7 +162,9 @@ export function BodyComponent({ address }: BodyProps) {
         : { text: 'Not registered', tone: 'warning' };
 
   async function handleRegister() {
-    await registerTx.run(registerPlayer, refresh);
+    // Busy: the button is aria-disabled (not disabled) so it keeps focus.
+    if (!registerTx.canRun) return;
+    await registerTx.run((tx) => registerPlayer(address, tx.onSubmitted), refresh);
   }
 
   return (
@@ -245,7 +249,8 @@ export function BodyComponent({ address }: BodyProps) {
           {address && player && !registered && (
             <button
               className='primaryButton fullWidth'
-              disabled={registerTx.pending}
+              aria-disabled={!registerTx.canRun || undefined}
+              aria-describedby={registerTx.sendDescription}
               onClick={handleRegister}
             >
               {registerTx.pending && <span className='spinner' aria-hidden='true' />}
@@ -253,7 +258,13 @@ export function BodyComponent({ address }: BodyProps) {
             </button>
           )}
 
-          {registerTx.error && <p className='txError'>{registerTx.error}</p>}
+          <TxStatus
+            state={registerTx.status}
+            onCheckAgain={() => void registerTx.checkAgain({ onSettled: () => refresh() })}
+            checking={registerTx.checking}
+            pausedHintId={registerTx.pausedHintId}
+            success="You're registered. Pick a number to play."
+          />
           {playerError && (
             <>
               <p className='txError'>Could not load player data: {playerError}</p>
@@ -286,7 +297,11 @@ export function BodyComponent({ address }: BodyProps) {
         />
 
         {isAdmin && config && (
-          <AdminComponent onGiven={refresh} maxGrant={config.maxAdminGrant} />
+          <AdminComponent
+            account={address}
+            onGiven={refresh}
+            maxGrant={config.maxAdminGrant}
+          />
         )}
       </section>
     </main>

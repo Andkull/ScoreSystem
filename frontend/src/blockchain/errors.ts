@@ -115,6 +115,15 @@ function revertMessage(
   return undefined;
 }
 
+// True when the user dismissed the wallet prompt (the only way a write is
+// "rejected" rather than "failed").
+export function isUserRejection(error: unknown): boolean {
+  return (
+    error instanceof BaseError &&
+    Boolean(error.walk((e) => e instanceof UserRejectedRequestError))
+  );
+}
+
 // Turns viem's verbose errors into a short message fit for the UI.
 // `nowMs` is the time used for countdowns, injectable for tests.
 // Pure, because it runs during render (usePlayerData): logging the original
@@ -128,7 +137,7 @@ export function getErrorMessage(error: unknown, nowMs = Date.now()): string {
       const message = revertMessage(revert, nowMs);
       if (message !== undefined) return message;
     }
-    if (error.walk((e) => e instanceof UserRejectedRequestError)) {
+    if (isUserRejection(error)) {
       return "Transaction rejected in wallet.";
     }
     if (isChainUnreachable(error)) {
@@ -215,5 +224,39 @@ export function getConnectNotice(error: unknown): WalletNotice {
   return {
     tone: "error",
     text: `Couldn't connect your wallet: ${getErrorMessage(error)}`,
+  };
+}
+
+// A message next to the Switch network button, like getConnectNotice.
+// `appNetwork` names the chain the app runs on.
+export function getSwitchNotice(error: unknown, appNetwork: string): WalletNotice {
+  if (isUserRejection(error)) {
+    return {
+      tone: "info",
+      text: `Network switch cancelled in your wallet. Switch to ${appNetwork} to send transactions.`,
+    };
+  }
+  // EIP-1193 -32002: a prompt is already open in the wallet.
+  if (
+    error instanceof BaseError &&
+    error.walk((e) => e instanceof ResourceUnavailableRpcError)
+  ) {
+    return {
+      tone: "info",
+      text: "Your wallet already has a request open. Check your wallet.",
+    };
+  }
+  return {
+    tone: "error",
+    text: `Couldn't switch networks: ${getErrorMessage(error)}`,
+  };
+}
+
+// The wallet approved the switch but is still on another network, or wouldn't
+// say which: the banner stays, with this next to the button.
+export function getSwitchUnconfirmedNotice(appNetwork: string): WalletNotice {
+  return {
+    tone: "error",
+    text: `Your wallet didn't switch networks. Try again, or switch to ${appNetwork} in your wallet.`,
   };
 }

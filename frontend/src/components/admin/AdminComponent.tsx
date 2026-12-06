@@ -2,14 +2,20 @@ import { useState, type FormEvent } from 'react';
 import type { Address } from 'viem';
 import { adminGivePoints } from '../../blockchain/contractFunctions';
 import { useMemberLookup } from '../../hooks/useMemberLookup';
+import type { RefreshOptions } from '../../hooks/usePlayerData';
+import { writeKey } from '../../blockchain/pendingWrites';
 import { useTransaction } from '../../hooks/useTransaction';
 import { shortenAddress } from '../../utils/format';
 import { parsePoints } from '../../utils/points';
 import { CardHeading } from '../ui/CardHeading';
 import { ShieldIcon } from '../ui/Icons';
+import { TxStatus } from '../ui/TxStatus';
 
 type AdminProps = {
-  onGiven: () => Promise<void>;
+  // The admin's account, so an unconfirmed award survives a remount.
+  account?: Address;
+  // A refresh of the players on screen; see usePlayerData.
+  onGiven: (options?: RefreshOptions) => Promise<void>;
   // The contract's MAX_ADMIN_GRANT. The panel only renders once the config
   // (which includes the owner) has loaded, so this is always known; the
   // contract enforces it regardless.
@@ -17,11 +23,14 @@ type AdminProps = {
 };
 
 // Only rendered for the contract admin; the contract enforces it regardless.
-export function AdminComponent({ onGiven, maxGrant }: AdminProps) {
+export function AdminComponent({ account, onGiven, maxGrant }: AdminProps) {
   const [memberInput, setMemberInput] = useState('');
   const [amountInput, setAmountInput] = useState('');
-  const [given, setGiven] = useState<{ to: Address; amount: bigint }>();
-  const giveTx = useTransaction();
+  const giveTx = useTransaction<{ to: Address; amount: bigint }>(
+    writeKey(account, 'admin'),
+  );
+  const given =
+    giveTx.status.phase === 'confirmed' ? giveTx.status.result : undefined;
 
   const {
     member,
@@ -40,22 +49,31 @@ export function AdminComponent({ onGiven, maxGrant }: AdminProps) {
         ? `You can award at most ${maxGrant} points at a time.`
         : undefined;
 
-  const canGive =
-    member !== undefined && validAmount !== undefined && !giveTx.pending;
+  const formValid = member !== undefined && validAmount !== undefined;
+  // Busy (a write in flight or unconfirmed): aria-disabled rather than
+  // disabled, so keyboard focus stays on the button; `disabled` is for
+  // invalid input only.
+  const busy = !giveTx.canRun;
+  const canGive = formValid && !busy;
   const memberOk = member !== undefined && memberData !== undefined;
 
   async function handleGive(event: FormEvent) {
     event.preventDefault();
     if (!canGive || !member || validAmount === undefined) return;
 
-    setGiven(undefined);
-    const receipt = await giveTx.run(
-      () => adminGivePoints(member, validAmount),
-      // Refreshes every player on screen, including the member looked up here.
+    const given = { to: member, amount: validAmount };
+    const done = await giveTx.run(
+      async (tx) => {
+        await adminGivePoints(account, member, validAmount, tx.onSubmitted);
+        return given;
+      },
       onGiven,
+      () => given,
+      // Refreshes every player on screen, including the member looked up
+      // here, whose failed refetch counts.
+      [member],
     );
-    if (receipt) {
-      setGiven({ to: member, amount: validAmount });
+    if (done) {
       // Keep the member selected so their updated balance shows.
       setAmountInput('');
     }
@@ -95,7 +113,7 @@ export function AdminComponent({ onGiven, maxGrant }: AdminProps) {
             value={memberInput}
             onChange={(e) => {
               setMemberInput(e.target.value);
-              setGiven(undefined);
+              giveTx.reset();
             }}
           />
           {memberError && (
@@ -124,7 +142,7 @@ export function AdminComponent({ onGiven, maxGrant }: AdminProps) {
             value={amountInput}
             onChange={(e) => {
               setAmountInput(e.target.value);
-              setGiven(undefined);
+              giveTx.reset();
             }}
           />
           {amountError && (
@@ -135,18 +153,28 @@ export function AdminComponent({ onGiven, maxGrant }: AdminProps) {
         </div>
       </div>
 
-      <button type='submit' className='primaryButton' disabled={!canGive}>
+      <button
+        type='submit'
+        className='primaryButton'
+        disabled={!formValid}
+        aria-disabled={busy || undefined}
+        aria-describedby={giveTx.sendDescription}
+      >
         {giveTx.pending && <span className='spinner' aria-hidden='true' />}
         {giveTx.pending ? 'Giving...' : 'Give Points'}
       </button>
 
-      {giveTx.pending && <p className='txHint'>Waiting for confirmation...</p>}
-      {giveTx.error && <p className='txError'>{giveTx.error}</p>}
-      {given && (
-        <p className='fieldOk txSuccess'>
-          Gave {given.amount.toString()} points to {shortenAddress(given.to)}.
-        </p>
-      )}
+      <TxStatus
+        state={giveTx.status}
+        // This card's refresh; see TransferComponent.
+        onCheckAgain={() => void giveTx.checkAgain({ onSettled: onGiven })}
+        checking={giveTx.checking}
+        pausedHintId={giveTx.pausedHintId}
+        success={
+          given &&
+          `Gave ${given.amount.toString()} points to ${shortenAddress(given.to)}.`
+        }
+      />
     </form>
   );
 }

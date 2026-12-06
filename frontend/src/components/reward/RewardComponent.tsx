@@ -1,9 +1,10 @@
-import { useState } from 'react';
 import type { Address } from 'viem';
 import { buyTshirt, type PlayerData } from '../../blockchain/contractFunctions';
+import { writeKey } from '../../blockchain/pendingWrites';
 import { useTransaction } from '../../hooks/useTransaction';
 import { CardHeading } from '../ui/CardHeading';
 import { CheckIcon, ShirtIcon } from '../ui/Icons';
+import { TxStatus } from '../ui/TxStatus';
 
 type RewardProps = {
   address?: Address;
@@ -18,8 +19,7 @@ export function RewardComponent({
   tshirtCost,
   onPurchased,
 }: RewardProps) {
-  const [justBought, setJustBought] = useState(false);
-  const buyTx = useTransaction();
+  const buyTx = useTransaction(writeKey(address, 'tshirt'));
 
   const registered = player?.registered ?? false;
   const owned = player?.wonTshirt ?? false;
@@ -33,17 +33,16 @@ export function RewardComponent({
       ? Math.min(100, Number((score * 100n) / tshirtCost))
       : 0;
 
-  const canBuy =
-    registered &&
-    !owned &&
-    tshirtCost !== undefined &&
-    pointsNeeded === 0n &&
-    !buyTx.pending;
+  const eligible =
+    registered && !owned && tshirtCost !== undefined && pointsNeeded === 0n;
+  // Busy (a write in flight or unconfirmed): aria-disabled rather than
+  // disabled, so keyboard focus stays on the button; `disabled` is for
+  // invalid input only.
+  const busy = !buyTx.canRun;
 
   async function handleBuy() {
-    setJustBought(false);
-    const receipt = await buyTx.run(buyTshirt, onPurchased);
-    if (receipt) setJustBought(true);
+    if (!eligible || busy) return;
+    await buyTx.run((tx) => buyTshirt(address, tx.onSubmitted), onPurchased);
   }
 
   return (
@@ -88,13 +87,13 @@ export function RewardComponent({
       {address && player && !registered && (
         <p className='txHint'>Register in your profile to redeem.</p>
       )}
-      {buyTx.pending && <p className='txHint'>Waiting for confirmation...</p>}
-      {buyTx.error && <p className='txError'>{buyTx.error}</p>}
-      {justBought && (
-        <p className='fieldOk txSuccess'>
-          T-shirt claimed! {costText} points spent.
-        </p>
-      )}
+      <TxStatus
+        state={buyTx.status}
+        onCheckAgain={() => void buyTx.checkAgain({ onSettled: onPurchased })}
+        checking={buyTx.checking}
+        pausedHintId={buyTx.pausedHintId}
+        success={`T-shirt claimed! ${costText} points spent.`}
+      />
 
       <div className='rewardBottom'>
         <span>
@@ -102,7 +101,9 @@ export function RewardComponent({
         </span>
         <button
           className={owned ? 'secondaryButton' : 'primaryButton'}
-          disabled={!canBuy}
+          disabled={!eligible}
+          aria-disabled={busy || undefined}
+          aria-describedby={buyTx.sendDescription}
           onClick={handleBuy}
         >
           {buyTx.pending && <span className='spinner' aria-hidden='true' />}

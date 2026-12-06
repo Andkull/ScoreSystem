@@ -1,8 +1,20 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { TransactionReceipt } from 'viem';
 import { adminGivePoints } from '../../blockchain/contractFunctions';
 import { useMemberLookup } from '../../hooks/useMemberLookup';
+import {
+  AWAITING_WALLET,
+  controlledWrite,
+  expectBusy,
+  expectOutcomeFocused,
+  expectSendable,
+  REJECTED,
+  TX_HASH,
+  userRejection,
+  WAITING,
+} from '../../test/tx';
 import { AdminComponent } from './AdminComponent';
 import { playerData } from '../../test/fixtures';
 
@@ -13,11 +25,12 @@ vi.mock('../../hooks/useMemberLookup', () => ({
   useMemberLookup: vi.fn(),
 }));
 
+const ADMIN = '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266';
 const MEMBER = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC';
 
 function renderAdmin(maxGrant: bigint) {
   const onGiven = vi.fn(async () => {});
-  render(<AdminComponent onGiven={onGiven} maxGrant={maxGrant} />);
+  render(<AdminComponent account={ADMIN} onGiven={onGiven} maxGrant={maxGrant} />);
   return { onGiven, user: userEvent.setup() };
 }
 
@@ -115,10 +128,53 @@ describe('AdminComponent', () => {
     expect(giveButton()).toBeEnabled();
     await user.click(giveButton());
 
-    expect(adminGivePoints).toHaveBeenCalledExactlyOnceWith(MEMBER, 50n);
-    expect(onGiven).toHaveBeenCalledOnce();
+    expect(adminGivePoints).toHaveBeenCalledExactlyOnceWith(
+      ADMIN,
+      MEMBER,
+      50n,
+      expect.any(Function),
+    );
+    expect(onGiven).toHaveBeenCalledExactlyOnceWith({ also: [MEMBER] });
     expect(
       await screen.findByText(/Gave 50 points to/),
     ).toBeInTheDocument();
+  });
+
+  describe('transaction lifecycle', () => {
+    it('goes awaiting wallet → pending with hash → confirmed', async () => {
+      const write = controlledWrite<TransactionReceipt>();
+      vi.mocked(adminGivePoints).mockImplementation(write.impl);
+      const { user } = renderAdmin(50n);
+
+      await user.type(amountInput(), '10');
+      await user.click(giveButton());
+      expect(screen.getByRole('status')).toHaveTextContent(AWAITING_WALLET);
+      expectBusy(screen.getByRole('button', { name: /giving/i }));
+
+      write.submit();
+      expect(screen.getByRole('status')).toHaveTextContent(WAITING);
+      expect(screen.getByText(TX_HASH)).toBeInTheDocument();
+
+      write.resolve({} as TransactionReceipt);
+      expect(
+        await screen.findByText('Gave 10 points to 0x3C44...93BC.'),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('status')).toHaveTextContent('Gave 10 points to 0x3C44...93BC.');
+      expectOutcomeFocused(screen.getByText('Gave 10 points to 0x3C44...93BC.'));
+    });
+
+    it('re-enables the button after a rejected wallet prompt', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      vi.mocked(adminGivePoints).mockRejectedValue(userRejection());
+      const { user } = renderAdmin(50n);
+
+      await user.type(amountInput(), '10');
+      await user.click(giveButton());
+
+      expect(await screen.findByText(REJECTED)).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(REJECTED);
+      expectSendable(giveButton());
+      expect(amountInput()).toHaveValue(10);
+    });
   });
 });

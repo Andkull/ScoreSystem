@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { PlayerData } from '../blockchain/contractFunctions';
 import { getPlayerData } from '../blockchain/contractFunctions';
 import { createQueryWrapper } from '../test/queryWrapper';
+import { useTransaction } from './useTransaction';
 import { usePlayerData } from './usePlayerData';
 import { playerData } from '../test/fixtures';
 
@@ -77,7 +78,7 @@ describe('usePlayerData', () => {
     const { result } = renderHook(() => usePlayerData(ALICE), { wrapper });
     await waitFor(() => expect(result.current.player?.score).toBe(10n));
 
-    await act(() => result.current.refresh());
+    await act(() => result.current.refresh({ throwOnError: false }));
 
     expect(result.current.player).toBeUndefined();
     expect(result.current.error).toBe('Could not reach the node');
@@ -95,7 +96,7 @@ describe('usePlayerData', () => {
     const { result } = renderHook(() => usePlayerData(ALICE), { wrapper });
     await waitFor(() => expect(result.current.error).toBeDefined());
 
-    await act(() => result.current.refresh());
+    await act(() => result.current.refresh({ throwOnError: false }));
 
     expect(result.current.error).toBeUndefined();
     expect(result.current.player?.score).toBe(12n);
@@ -183,5 +184,99 @@ describe('usePlayerData', () => {
 
     expect(result.current.alice.player?.score).toBe(30n);
     expect(result.current.bob.player?.score).toBe(20n);
+  });
+
+  // useTransaction shows "Confirmed, but the page couldn't refresh" only if
+  // the refresh it awaits rejects; TanStack's invalidateQueries doesn't by
+  // default.
+  it('refresh rejects when a refetch fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failure = new BaseError('Could not reach the node');
+    vi.mocked(getPlayerData).mockResolvedValueOnce(player(10n));
+    vi.mocked(getPlayerData).mockRejectedValueOnce(failure);
+    const { wrapper } = createQueryWrapper();
+    const { result } = renderHook(() => usePlayerData(ALICE), { wrapper });
+    await waitFor(() => expect(result.current.player?.score).toBe(10n));
+
+    await act(async () => {
+      await expect(result.current.refresh()).rejects.toBe(failure);
+    });
+    expect(result.current.error).toBe('Could not reach the node');
+  });
+
+  // An unrelated player on screen (e.g. the admin's looked-up member) failing
+  // to refetch must not make a write say the page couldn't refresh.
+  it("refresh ignores a failed refetch of a player the write didn't touch", async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    let bobFails = false;
+    vi.mocked(getPlayerData).mockImplementation(async (address) => {
+      if (address === BOB && bobFails) throw new BaseError('down');
+      return player(10n);
+    });
+    const { wrapper } = createQueryWrapper();
+    const { result } = renderHook(
+      () => ({ alice: usePlayerData(ALICE), bob: usePlayerData(BOB) }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.bob.player?.score).toBe(10n));
+
+    bobFails = true;
+    await act(async () => {
+      await expect(result.current.alice.refresh()).resolves.toBeUndefined();
+    });
+    // Bob's failure is still shown where Bob is shown.
+    expect(result.current.bob.error).toBe('down');
+  });
+
+  it('refresh rejects when a player the write touched fails to refetch', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failure = new BaseError('down');
+    let bobFails = false;
+    vi.mocked(getPlayerData).mockImplementation(async (address) => {
+      if (address === BOB && bobFails) throw failure;
+      return player(10n);
+    });
+    const { wrapper } = createQueryWrapper();
+    const { result } = renderHook(
+      () => ({ alice: usePlayerData(ALICE), bob: usePlayerData(BOB) }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.bob.player?.score).toBe(10n));
+
+    bobFails = true;
+    // Alice sent points to Bob, in any letter case.
+    const recipient = BOB.toLowerCase() as Address;
+    await act(async () => {
+      await expect(
+        result.current.alice.refresh({ also: [recipient] }),
+      ).rejects.toBe(failure);
+    });
+  });
+
+  it('a write whose refresh fails is shown as confirmed, refresh failed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failure = new BaseError('Could not reach the node');
+    vi.mocked(getPlayerData).mockResolvedValueOnce(player(10n));
+    vi.mocked(getPlayerData).mockRejectedValueOnce(failure);
+    const { wrapper } = createQueryWrapper();
+    const { result } = renderHook(
+      () => ({
+        data: usePlayerData(ALICE),
+        tx: useTransaction<string>(),
+      }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.data.player?.score).toBe(10n));
+
+    await act(async () => {
+      await result.current.tx.run(async () => 'done', result.current.data.refresh);
+    });
+
+    expect(result.current.tx.status).toEqual({
+      phase: 'confirmed',
+      result: 'done',
+      refreshFailed: true,
+    });
+    expect(result.current.tx.pending).toBe(false);
   });
 });

@@ -22,7 +22,7 @@ type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
 
 // An allowlist: this app only targets a local chain or a testnet, and any
 // other chain may hold real value. Add a testnet here to support it.
-const supportedChains: readonly Chain[] = [anvil, sepolia];
+export const supportedChains: readonly Chain[] = [anvil, sepolia];
 const supportedIds = supportedChains.map((chain) => chain.id).join(', ');
 
 function parseChainId(value: string | undefined): Parsed<number> {

@@ -248,9 +248,8 @@ describe('HeaderComponent with useWallet', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'No Wallet Found' }));
 
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'No wallet extension found',
-    );
+    // The network label is a status too; this one is the notice.
+    expect(screen.getByText(/No wallet extension found/)).toHaveAttribute('role', 'status');
     expect(alert).not.toHaveBeenCalled();
   });
 
@@ -267,9 +266,7 @@ describe('HeaderComponent with useWallet', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Connect Wallet' }));
 
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      'Connection cancelled',
-    );
+    expect(await screen.findByText(/Connection cancelled/)).toHaveAttribute('role', 'status');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Connect Wallet' })).toBeEnabled();
   });

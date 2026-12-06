@@ -19,6 +19,7 @@ import {
   getConnectNotice,
   getErrorMessage,
   isChainUnreachable,
+  isUserRejection,
   UserFacingError,
 } from './errors';
 
@@ -380,6 +381,30 @@ describe('getConnectNotice', () => {
       tone: 'error',
       text: "Couldn't connect your wallet: Something went wrong.",
     });
+  });
+});
+
+describe('isUserRejection', () => {
+  it('finds a rejection nested in the cause chain', () => {
+    const error = new ContractFunctionExecutionError(
+      new UserRejectedRequestError(new Error('User denied')),
+      { abi: scoreSystemAbi, functionName: 'buyTshirt', args: [] },
+    );
+    expect(isUserRejection(error)).toBe(true);
+  });
+
+  it('is false for a plain Error', () => {
+    expect(isUserRejection(new Error('User denied'))).toBe(false);
+  });
+
+  it('is false for a viem error without a rejection', () => {
+    expect(isUserRejection(new BaseError('Something short'))).toBe(false);
+  });
+
+  it('is false for values that are not errors', () => {
+    expect(isUserRejection('rejected')).toBe(false);
+    expect(isUserRejection(undefined)).toBe(false);
+    expect(isUserRejection({ code: 4001 })).toBe(false);
   });
 });
 

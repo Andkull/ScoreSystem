@@ -10,11 +10,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { scoreSystemAbi } from '../../blockchain/abi';
 import type { GameResult } from '../../blockchain/contractFunctions';
 import { playGame } from '../../blockchain/contractFunctions';
+import {
+  ReceiptUnavailableError,
+  ResultUnreadableError,
+} from '../../blockchain/txErrors';
 import { playerData } from '../../test/fixtures';
+import {
+  AWAITING_WALLET,
+  controlledWrite,
+  expectBusy,
+  expectOutcomeFocused,
+  TX_HASH,
+  WAITING,
+} from '../../test/tx';
 import { GameComponent } from './GameComponent';
 
 vi.mock('../../blockchain/contractFunctions', () => ({
   playGame: vi.fn(),
+  readGameResult: vi.fn(),
 }));
 
 const ADDRESS = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
@@ -199,17 +212,24 @@ describe('GameComponent', () => {
 
   describe('playing', () => {
     it('locks the game while the transaction is pending', async () => {
-      const tx = deferred<GameResult>();
-      vi.mocked(playGame).mockReturnValue(tx.promise);
+      const tx = controlledWrite<GameResult>();
+      vi.mocked(playGame).mockImplementation(tx.impl);
       const { user } = renderGame();
 
       await user.click(numberButton(2));
       await user.click(playButton());
 
       const pendingButton = screen.getByRole('button', { name: /playing/i });
-      expect(pendingButton).toBeDisabled();
+      expectBusy(pendingButton);
+      // Keyboard focus stays on the button while the write runs.
+      expect(pendingButton).toHaveFocus();
       expect(numberButton(1)).toBeDisabled();
-      expect(screen.getByText('Waiting for confirmation...')).toBeInTheDocument();
+      expect(screen.getByRole('status')).toHaveTextContent(AWAITING_WALLET);
+
+      tx.submit();
+      expect(screen.getByRole('status')).toHaveTextContent(WAITING);
+      expect(screen.getByText(TX_HASH)).toBeInTheDocument();
+      expectBusy(pendingButton);
 
       tx.resolve(WIN);
       expect(await screen.findByText('You won! +7 points')).toBeInTheDocument();
@@ -226,10 +246,13 @@ describe('GameComponent', () => {
 
       expect(await screen.findByText('You won! +7 points')).toBeInTheDocument();
       expect(screen.getByText('You guessed 2, the number was 2.')).toBeInTheDocument();
-      expect(playGame).toHaveBeenCalledWith(2n);
+      // The result is the confirmation, announced politely.
+      expect(screen.getByRole('status')).toHaveTextContent('You won! +7 points');
+      expect(playGame).toHaveBeenCalledWith(ADDRESS, 2n, expect.any(Function));
       expect(onPlayed).toHaveBeenCalledOnce();
       // The guess is cleared after a confirmed play.
       expect(numberButton(2)).toHaveAttribute('aria-pressed', 'false');
+      expectOutcomeFocused(screen.getByText('You won! +7 points'));
     });
 
     it('shows a win without a number while the reward is still loading', async () => {
@@ -279,6 +302,7 @@ describe('GameComponent', () => {
   describe('failures', () => {
     beforeEach(() => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
     });
 
     it('explains a rejected wallet prompt and leaves the game playable', async () => {
@@ -294,10 +318,29 @@ describe('GameComponent', () => {
       expect(numberButton(3)).toHaveAttribute('aria-pressed', 'true');
       expect(playButton()).toBeEnabled();
       expect(playButton()).toHaveTextContent('Play Game');
-      // Data is refreshed even after a failure.
+      // Nothing was sent, so nothing to refresh.
+      expect(onPlayed).not.toHaveBeenCalled();
+      // A user choice: logged as a warning, and nothing else is hidden.
+      expect(console.warn).toHaveBeenCalledExactlyOnceWith(rejection);
+      expect(console.error).not.toHaveBeenCalled();
+    });
+
+    it("says the game was played, not failed, when its result can't be read", async () => {
+      const message =
+        "You played, but the result couldn't be read. Check your score.";
+      vi.mocked(playGame).mockRejectedValue(
+        new ResultUnreadableError(TX_HASH, message),
+      );
+      const { onPlayed, user } = renderGame();
+
+      await user.click(numberButton(2));
+      await user.click(playButton());
+
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      // Not announced as a failure, and the hash is there to look it up.
+      expect(screen.getByRole('status')).toHaveTextContent(message);
+      expect(screen.getByText(TX_HASH)).toBeInTheDocument();
       expect(onPlayed).toHaveBeenCalledOnce();
-      // The failure is logged, and nothing else (e.g. React warnings) is hidden.
-      expect(console.error).toHaveBeenCalledExactlyOnceWith(rejection);
     });
 
     it('turns a contract revert into a plain message', async () => {
@@ -314,5 +357,26 @@ describe('GameComponent', () => {
       expect(playButton()).toBeEnabled();
       expect(console.error).toHaveBeenCalledExactlyOnceWith(revert);
     });
+  });
+
+  it('says why Play Game is disabled while a play is unconfirmed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(playGame).mockImplementation(async (_from, _guess, onSubmitted) => {
+      onSubmitted?.(TX_HASH);
+      throw new ReceiptUnavailableError(TX_HASH, new Error('timeout'));
+    });
+    const { user } = renderGame();
+
+    await user.click(numberButton(2));
+    await user.click(playButton());
+
+    expect(await screen.findByText(/couldn't confirm the transaction yet/)).toBeInTheDocument();
+    expectBusy(playButton());
+    // A click on the busy button sends nothing.
+    await user.click(playButton());
+    expect(playGame).toHaveBeenCalledOnce();
+    expect(playButton()).toHaveAccessibleDescription(
+      "Sending again is paused so it isn't sent twice.",
+    );
   });
 });
