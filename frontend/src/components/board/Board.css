@@ -37,6 +37,31 @@
     text-transform: uppercase;
 }
 
+/* The game's status, opposite the label: a chip cut from the board's own
+   tile, not the page's light badge. */
+.boardChip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1-5);
+    padding: var(--space-1-5) var(--space-2-5);
+    border-radius: var(--radius-sm);
+    background: var(--color-board-tile);
+    color: var(--color-on-board-muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-label);
+    font-weight: var(--weight-mono);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+/* The one chip in the signature colour: the game is ready to play. */
+.boardChip.ready {
+    background: var(--color-brand);
+    color: var(--color-on-brand);
+}
+
 .boardDisplay {
     display: grid;
     gap: var(--space-4);
@@ -94,6 +119,7 @@
     left: 0;
     right: 0;
     border-top: var(--line-thin) solid var(--color-board);
+    transform: translateY(-50%);
     pointer-events: none;
 }
 
@@ -105,11 +131,19 @@
     gap: var(--space-2);
 }
 
+/* Square on a phone: the tiles, not the headline, are the biggest thing on
+   the first screen. */
 .idleTiles span {
-    aspect-ratio: 4 / 3;
+    aspect-ratio: 1 / 1;
     border-radius: var(--radius-md);
     color: var(--color-on-board-muted);
-    font-size: 17cqi;
+    font-size: 20cqi;
+}
+
+/* The guess that is in, as the picked tile looked when it was pressed. */
+.idleTiles span.lit {
+    background: var(--color-brand);
+    color: var(--color-on-brand);
 }
 
 .boardConsole {
@@ -135,11 +169,22 @@
         padding: var(--space-6);
     }
 
-    /* Headline and tiles side by side, both resting on the bottom edge. */
+    /* Headline and tiles side by side; the tiles stand as tall as both rows
+       of flaps. */
     .boardDisplay {
         grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-        align-items: end;
+        align-items: stretch;
         gap: var(--space-8);
+    }
+
+    .boardTiles {
+        display: grid;
+        min-height: 0;
+    }
+
+    .idleTiles span {
+        aspect-ratio: auto;
+        min-height: 0;
     }
 
     .flapHeadline {

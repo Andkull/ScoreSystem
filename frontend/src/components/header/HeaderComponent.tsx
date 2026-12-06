@@ -2,11 +2,9 @@ import type { Address } from 'viem';
 import { chainConfig } from '../../blockchain/chainConfig';
 import type { WalletNotice } from '../../blockchain/errors';
 import { networkName } from '../../blockchain/network';
-import { hasWallet } from '../../blockchain/viem';
 import type { NetworkState } from '../../hooks/useNetwork';
 import { shortenAddress } from '../../utils/format';
 import { Avatar } from '../ui/Avatar';
-import { WalletIcon } from '../ui/Icons';
 
 type HeaderProps = {
   address?: Address;
@@ -81,32 +79,17 @@ export function HeaderComponent({
             {networkLabel(network)}
           </span>
 
-          {address ? (
+          {/* Only once an account is connected. Before that, connecting is
+              the board's step: a second button here would compete with it. */}
+          {address && (
             <button
-              className='walletButton connected'
+              className='walletButton'
               onClick={handleConnect}
               disabled={connecting}
               title={address}
             >
               <Avatar address={address} size={22} />
               <span className='walletAddress'>{shortenAddress(address)}</span>
-            </button>
-          ) : (
-            <button
-              className={`walletButton ${hasWallet() ? '' : 'noWallet'}`}
-              onClick={handleConnect}
-              disabled={connecting}
-            >
-              {connecting ? (
-                <span className='spinner' aria-hidden='true' />
-              ) : (
-                <WalletIcon size={16} />
-              )}
-              {connecting
-                ? 'Connecting...'
-                : hasWallet()
-                  ? 'Connect Wallet'
-                  : 'No Wallet Found'}
             </button>
           )}
         </div>

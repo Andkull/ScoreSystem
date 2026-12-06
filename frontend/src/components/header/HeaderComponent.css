@@ -58,11 +58,6 @@
     white-space: nowrap;
 }
 
-.walletButton.noWallet {
-    border-color: var(--color-line-strong);
-    color: var(--color-ink-muted);
-}
-
 /* Connect outcome under the wallet button, aligned with it */
 .headerNotice {
     max-width: var(--width-page);
@@ -131,8 +126,7 @@
 
 /* A phone gets one row: the wordmark without its mark, the network by name
    only and the account as its avatar. The words left out stay for screen
-   readers. Without an account the header has no connect button here: the
-   board's step, right under it, is that button. */
+   readers. */
 .logoMark {
     display: none;
 }
@@ -152,13 +146,8 @@
 }
 
 /* .headerActions in front: the button's skin (styles/shared.css) comes later
-   in the cascade and sets display too. */
+   in the cascade. */
 .headerActions .walletButton {
-    display: none;
-}
-
-.headerActions .walletButton.connected {
-    display: inline-flex;
     padding: var(--space-2);
 }
 
@@ -194,10 +183,6 @@
     }
 
     .headerActions .walletButton {
-        display: inline-flex;
-    }
-
-    .headerActions .walletButton.connected {
         padding: var(--space-2) var(--space-3-5) var(--space-2) var(--space-2);
     }
 }

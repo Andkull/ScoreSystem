@@ -11,10 +11,8 @@
 @import '../components/onboarding/NextStep.css';
 @import '../components/onboarding/NetworkBanner.css';
 @import '../components/game/GameComponent.css';
-@import '../components/transfer/TransferComponent.css';
 @import '../components/bento/Bento.css';
 @import '../components/reward/RewardComponent.css';
-@import '../components/admin/AdminComponent.css';
 @import './footer.css';
 @import '../scene/scene.css';
 @import './reduced-motion.css';

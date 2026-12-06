@@ -54,13 +54,13 @@ export function RewardComponent({
       <CardHeading
         icon={owned ? <CheckIcon /> : <ShirtIcon />}
         label='REWARD'
-        title={owned ? 'T-shirt claimed' : 'Win a T-shirt'}
+        title={owned ? 'T-shirt claimed' : 'Claim a T-shirt'}
       />
 
       <p className='description'>
         {owned
-          ? 'The exclusive T-shirt is yours. Thanks for playing!'
-          : `Redeem ${costText} points for your exclusive T-shirt.`}
+          ? 'The T-shirt is yours. Thanks for playing!'
+          : `Claim the T-shirt for ${costText} points.`}
       </p>
 
       {registered && !owned && tshirtCost !== undefined && (
@@ -72,7 +72,7 @@ export function RewardComponent({
             <span>
               {pointsNeeded > 0n
                 ? `${pointsNeeded.toString()} to go`
-                : 'Ready to redeem'}
+                : 'Ready to claim'}
             </span>
           </div>
           <div
@@ -105,7 +105,7 @@ export function RewardComponent({
             onClick={handleBuy}
           >
             {buyTx.pending && <span className='spinner' aria-hidden='true' />}
-            {buyTx.pending ? 'Buying...' : 'Buy T-shirt'}
+            {buyTx.pending ? 'Claiming...' : 'Claim T-shirt'}
           </button>
         </div>
       )}

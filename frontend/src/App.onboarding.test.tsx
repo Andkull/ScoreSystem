@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { chainConfig } from './blockchain/chainConfig';
@@ -62,8 +62,8 @@ describe('App onboarding: one primary action per step', () => {
     installWallet(APP_HEX, { accounts: [] });
     render(<App />);
     expect(primaries()).toEqual(['Connect wallet']);
-    // The header's own connect button is in the secondary skin.
-    expect(screen.getByRole('button', { name: 'Connect Wallet' })).not.toHaveClass('primaryButton');
+    // The step's button is the only way to connect: the header has none.
+    expect(within(screen.getByRole('banner')).queryByRole('button')).not.toBeInTheDocument();
   });
 
   it('a wallet with no account on the wrong network: still connect', async () => {
@@ -111,8 +111,8 @@ describe('App onboarding: one primary action per step', () => {
     render(<App />);
     await screen.findByRole('heading', { level: 1, name: 'Pick one' });
     expect(primaries()).toEqual(['Lock in guess']);
-    expect(screen.getByRole('heading', { name: 'Win a T-shirt' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /buy/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Claim a T-shirt' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^claim/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Transfer Points' })).not.toBeInTheDocument();
   });
 
@@ -125,6 +125,11 @@ describe('App onboarding: one primary action per step', () => {
     const lockIn = screen.getByRole('button', { name: 'Lock in guess' });
     const reasonId = 'wrong-network-hint';
     expect(document.getElementById(reasonId)).toHaveTextContent('sending is paused');
+    // The board doesn't claim to be ready over a paused game.
+    expect(screen.getByText('Paused: wrong network')).toBeInTheDocument();
+    expect(screen.queryByText('Ready to play')).not.toBeInTheDocument();
+    // The notice above the board is no heading: the headline comes first.
+    expect(screen.getAllByRole('heading')[0].tagName).toBe('H1');
     // The transfer form's button names the reason too.
     expect(screen.getByRole('button', { name: 'Transfer Points' }).getAttribute('aria-describedby')).toContain(reasonId);
     expect(lockIn).toBeInTheDocument();

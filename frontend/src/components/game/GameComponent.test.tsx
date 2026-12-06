@@ -40,6 +40,7 @@ import {
   TX_HASH,
   WAITING,
 } from '../../test/tx';
+import { WriteGateContext } from '../../hooks/writeGate';
 import { GameComponent } from './GameComponent';
 
 vi.mock('../../blockchain/contractFunctions', () => ({
@@ -168,6 +169,12 @@ const txRegion = () =>
 const commitRegion = () =>
   screen.getAllByRole('status').find((el) => !el.closest('.txStatus'))!;
 
+// The still tile row (decoration, so not in the accessibility tree).
+const stillTiles = () =>
+  [...document.querySelectorAll('.idleTiles span')].map((tile) => tile.textContent);
+const litTiles = () =>
+  [...document.querySelectorAll('.idleTiles span.lit')].map((tile) => tile.textContent);
+
 const numberButton = (n: number) => screen.getByRole('button', { name: String(n) });
 const lockInButton = () => screen.getByRole('button', { name: /lock in guess|locking in/i });
 const revealButton = () => screen.getByRole('button', { name: /reveal guess|revealing/i });
@@ -276,6 +283,47 @@ describe('GameComponent', () => {
       expect(flaps()).toEqual(['ALL', 'IN']);
     });
 
+    it('lights the locked-in tile beside it, the other two blank, through the reveal', async () => {
+      const hash = seedSecret(2n);
+      const tx = controlledWrite<typeof LOSS>();
+      vi.mocked(revealGuess).mockImplementation(tx.impl);
+      const { user } = renderGame({ player: committedPlayer(hash), latestBlock: COMMIT_BLOCK });
+      expect(stillTiles()).toEqual(['', '2', '']);
+      expect(litTiles()).toEqual(['2']);
+      expect(document.querySelector('.idleTiles')).toHaveAttribute('aria-hidden', 'true');
+
+      // While the reveal is sent, and with the result up during the cooldown.
+      await user.click(revealButton());
+      expect(litTiles()).toEqual(['2']);
+      tx.resolve(LOSS);
+      await screen.findByText('You guessed 2, the number was 3.');
+      expect(litTiles()).toEqual(['2']);
+    });
+
+    it('rests on the result during the cooldown: no dead button, focus on the outcome', async () => {
+      const hash = seedSecret(2n);
+      vi.mocked(revealGuess).mockImplementation(async () => {
+        forgetCommitSecret(appSecretScope(ADDRESS), hash);
+        return WIN;
+      });
+      // The refresh after the reveal: the commit is gone, the cooldown runs.
+      const onPlayed = vi.fn(async () => {
+        view.rerender({
+          player: player({ lastPlayed: NOW_SECONDS - 60n, nextPlayAt: NOW_SECONDS - 60n + ONE_DAY }),
+        });
+      });
+      const view = renderGame({ onPlayed, player: committedPlayer(hash), latestBlock: COMMIT_BLOCK });
+
+      await view.user.click(revealButton());
+
+      const outcome = await screen.findByText('You won! +7 points');
+      expect(headline()).toHaveAccessibleName('You won');
+      expect(screen.queryByRole('button')).not.toBeInTheDocument();
+      // The headline is the result, so the chip says when the next play is.
+      expect(screen.getByText(/^Next play in 23h 59m/)).toHaveClass('boardChip');
+      expectOutcomeFocused(outcome);
+    });
+
     it('holds while a write is sent, then lands on the result', async () => {
       const hash = seedSecret(2n);
       const tx = controlledWrite<typeof LOSS>();
@@ -306,9 +354,41 @@ describe('GameComponent', () => {
           nextPlayAt: NOW_SECONDS - 60n + ONE_DAY,
         }),
       });
-      expect(screen.getByText('Next play in 23h 59m 0s')).toBeInTheDocument();
-      expect(numberButton(3)).toBeDisabled();
-      expect(lockInButton()).toBeDisabled();
+      // The flaps are the clock, under their label; no chip repeats them.
+      expect(screen.getByText('Next play in')).toHaveClass('boardLabel');
+      expect(document.querySelector('.boardChip')).not.toBeInTheDocument();
+      // One line instead of the how-to, and nothing dead to press.
+      expect(
+        screen.getByText('You can play again in 23h 59m 0s. A right guess pays 7 points.'),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(DESCRIPTION, { exact: false })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button')).not.toBeInTheDocument();
+      expect(stillTiles()).toEqual(['1', '2', '3']);
+    });
+
+    it('leaves the reward out of the cooldown line until it is read', () => {
+      renderGame({
+        player: player({ lastPlayed: NOW_SECONDS - 60n, nextPlayAt: NOW_SECONDS - 60n + ONE_DAY }),
+        winReward: undefined,
+      });
+      expect(screen.getByText('You can play again in 23h 59m 0s.')).toBeInTheDocument();
+    });
+
+    it('brings the tiles and the button back when the cooldown runs out', () => {
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+      vi.setSystemTime(Number(NOW_SECONDS) * 1000);
+      renderGame({
+        player: player({ lastPlayed: NOW_SECONDS - ONE_DAY + 2n, nextPlayAt: NOW_SECONDS + 2n }),
+      });
+      expect(queryLockIn()).not.toBeInTheDocument();
+
+      act(() => {
+        vi.advanceTimersByTime(3_000);
+      });
+
+      expect(numberButton(1)).toBeEnabled();
+      expect(lockInButton()).toBeInTheDocument();
+      expect(screen.getByText('Ready to play')).toHaveClass('boardChip', 'ready');
     });
 
     it('is ready again exactly when the cooldown ends', () => {
@@ -327,8 +407,24 @@ describe('GameComponent', () => {
           nextPlayAt: NOW_SECONDS + 3_600n,
         }),
       });
-      expect(screen.getByText('Next play in 1h 0m 0s')).toBeInTheDocument();
-      expect(numberButton(1)).toBeDisabled();
+      expect(screen.getByText('You can play again in 1h 0m 0s.', { exact: false })).toBeInTheDocument();
+      expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    });
+
+    it('says play is paused, not ready, while the wallet is on the wrong network', () => {
+      render(
+        <WriteGateContext value={{ blocked: true, reasonId: 'why' }}>
+          <GameComponent
+            address={ADDRESS}
+            player={player(cooldownOver)}
+            cooldownTime={ONE_DAY}
+            winReward={WIN_REWARD}
+            onPlayed={async () => {}}
+          />
+        </WriteGateContext>,
+      );
+      expect(screen.getByText('Paused: wrong network')).not.toHaveClass('ready');
+      expect(screen.queryByText('Ready to play')).not.toBeInTheDocument();
     });
 
     it('lets a returning player play before the config loads', () => {

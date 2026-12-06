@@ -11,16 +11,17 @@
     gap: var(--space-2);
 }
 
-/* Flap tiles, oversized: the thing to press, three across at any width. */
+/* Flap tiles, oversized: the thing to press, three across at any width.
+   Square on a phone; as tall as the headline beside them from 768px. */
 .numberButtons button {
     position: relative;
-    aspect-ratio: 4 / 3;
+    aspect-ratio: 1 / 1;
     border: none;
     border-radius: var(--radius-md);
     background: var(--color-board-tile);
     color: var(--color-on-board);
     font-family: var(--font-display);
-    font-size: 17cqi;
+    font-size: 20cqi;
     font-weight: var(--weight-display);
     line-height: var(--leading-flat);
     font-variant-numeric: tabular-nums;
@@ -133,6 +134,11 @@
 }
 
 @media (min-width: 768px) {
+    .numberButtons button {
+        aspect-ratio: auto;
+        min-height: 0;
+    }
+
     /* Words on the left, the button on the right, in reading order. */
     .gameConsole {
         grid-template-columns: 1fr auto;

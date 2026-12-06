@@ -89,67 +89,79 @@ export function TransferComponent({
   }
 
   return (
-    <form className='card formCard transferCard' onSubmit={handleTransfer}>
+    <form className='card formCard' onSubmit={handleTransfer}>
       <CardHeading icon={<TransferIcon />} label='POINTS' title='Transfer Points' />
 
       <p className='description'>
         Send some of your points to another registered member.
       </p>
 
-      <label htmlFor='transferRecipient'>Member address</label>
-      <input
-        id='transferRecipient'
-        type='text'
-        placeholder='0x...'
-        autoComplete='off'
-        spellCheck={false}
-        disabled={known && !registered}
-        aria-invalid={recipientError ? true : undefined}
-        aria-describedby={recipientError ? 'transferRecipient-error' : undefined}
-        value={recipientInput}
-        onChange={(e) => {
-          setRecipientInput(e.target.value);
-          transferTx.reset();
-        }}
-      />
-      {recipientError && (
-        <p id='transferRecipient-error' className='txError fieldMessage'>
-          {recipientError}
-        </p>
-      )}
-      {recipient && <p className='fieldOk fieldMessage'>Registered member</p>}
+      {/* Address, amount and button on one row from 768px (.deskFields). */}
+      <div className='deskFields'>
+        <div>
+          <label htmlFor='transferRecipient'>Member address</label>
+          <input
+            id='transferRecipient'
+            type='text'
+            placeholder='0x...'
+            autoComplete='off'
+            spellCheck={false}
+            disabled={known && !registered}
+            aria-invalid={recipientError ? true : undefined}
+            aria-describedby={recipientError ? 'transferRecipient-error' : undefined}
+            value={recipientInput}
+            onChange={(e) => {
+              setRecipientInput(e.target.value);
+              transferTx.reset();
+            }}
+          />
+          <div>
+            {recipientError && (
+              <p id='transferRecipient-error' className='txError fieldMessage'>
+                {recipientError}
+              </p>
+            )}
+            {recipient && <p className='fieldOk fieldMessage'>Registered member</p>}
+          </div>
+        </div>
 
-      <label htmlFor='transferAmount'>Amount</label>
-      <input
-        id='transferAmount'
-        type='number'
-        min='1'
-        step='1'
-        placeholder='Amount of points'
-        disabled={known && !registered}
-        value={amountInput}
-        onChange={(e) => {
-          setAmountInput(e.target.value);
-          transferTx.reset();
-        }}
-      />
-      {amountError && <p className='txError fieldMessage'>{amountError}</p>}
-      {!known && (
-        <p className='txHint fieldMessage'>
-          Can't read your points right now, so nothing can be sent yet.
-        </p>
-      )}
+        <div>
+          <label htmlFor='transferAmount'>Amount</label>
+          <input
+            id='transferAmount'
+            type='number'
+            min='1'
+            step='1'
+            placeholder='Amount of points'
+            disabled={known && !registered}
+            value={amountInput}
+            onChange={(e) => {
+              setAmountInput(e.target.value);
+              transferTx.reset();
+            }}
+          />
+          <div>
+            {amountError && <p className='txError fieldMessage'>{amountError}</p>}
+            {!known && (
+              <p className='txHint fieldMessage'>
+                Can't read your points right now, so nothing can be sent yet.
+              </p>
+            )}
+          </div>
+        </div>
 
-      <button
-        type='submit'
-        className='primaryButton'
-        disabled={!formValid}
-        aria-disabled={busy || undefined}
-        aria-describedby={transferTx.sendDescription}
-      >
-        {transferTx.pending && <span className='spinner' aria-hidden='true' />}
-        {transferTx.pending ? 'Transferring...' : 'Transfer Points'}
-      </button>
+        <button
+          type='submit'
+          // The calm zone's utility: the orange stays with the game's action.
+          className='secondaryButton'
+          disabled={!formValid}
+          aria-disabled={busy || undefined}
+          aria-describedby={transferTx.sendDescription}
+        >
+          {transferTx.pending && <span className='spinner' aria-hidden='true' />}
+          {transferTx.pending ? 'Transferring...' : 'Transfer Points'}
+        </button>
+      </div>
 
       <TxStatus
         state={transferTx.status}

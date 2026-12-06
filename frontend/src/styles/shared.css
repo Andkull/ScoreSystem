@@ -39,12 +39,6 @@
     white-space: nowrap;
 }
 
-/* The one badge in the signature colour: the game is ready to play. */
-.badge.ready {
-    background: var(--color-brand);
-    color: var(--color-on-brand);
-}
-
 .badge.admin {
     background: var(--color-ink);
     color: var(--color-surface);
@@ -254,15 +248,40 @@ button[aria-disabled='true'][aria-describedby~='wrong-network-hint'] {
     margin-top: var(--space-2);
 }
 
-/* The space above a button belongs to the place it sits in, not to the
-   button: here, the form. */
-.formCard > .primaryButton,
-.formCard > .secondaryButton {
+/* A desk form's fields (send points, give points): stacked on a phone, the
+   button under them. The space above a button belongs to the place it sits
+   in, not to the button: here, the form. */
+.deskFields > button {
+    width: 100%;
     margin-top: var(--space-5);
 }
 
 @media (min-width: 768px) {
     .card {
         padding: var(--space-6);
+    }
+
+    /* One row: address, amount, button. Each field lends its three rows
+       (label, control, messages) to the row, so the button lines up with the
+       controls whatever the messages under them say. */
+    .deskFields {
+        display: grid;
+        grid-template-columns: 2fr 1fr auto;
+        grid-template-rows: repeat(3, auto);
+        column-gap: var(--space-4);
+    }
+
+    .deskFields > div {
+        display: grid;
+        grid-template-rows: subgrid;
+        grid-row: 1 / span 3;
+    }
+
+    .deskFields > button {
+        grid-row: 2;
+        grid-column: 3;
+        width: auto;
+        min-width: var(--width-button);
+        margin-top: 0;
     }
 }

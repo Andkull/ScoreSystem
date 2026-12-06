@@ -35,7 +35,7 @@ function renderReward() {
   return { onPurchased, user: userEvent.setup() };
 }
 
-const buyButton = () => screen.getByRole('button', { name: /buy/i });
+const buyButton = () => screen.getByRole('button', { name: /^claim/i });
 
 describe('RewardComponent transaction lifecycle', () => {
   it('goes awaiting wallet → pending with hash → confirmed', async () => {
@@ -46,7 +46,7 @@ describe('RewardComponent transaction lifecycle', () => {
     await user.click(buyButton());
     expect(screen.getByRole('status')).toHaveTextContent(AWAITING_WALLET);
     expectBusy(buyButton());
-    expect(buyButton()).toHaveTextContent('Buying...');
+    expect(buyButton()).toHaveTextContent('Claiming...');
 
     write.submit();
     expect(screen.getByRole('status')).toHaveTextContent(WAITING);
@@ -94,7 +94,7 @@ describe('RewardComponent transaction lifecycle', () => {
     expect(await screen.findByText(REJECTED)).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent(REJECTED);
     expect(buyButton()).toBeEnabled();
-    expect(buyButton()).toHaveTextContent('Buy T-shirt');
+    expect(buyButton()).toHaveTextContent('Claim T-shirt');
   });
 });
 

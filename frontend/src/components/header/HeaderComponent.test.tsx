@@ -24,15 +24,25 @@ describe('HeaderComponent', () => {
     vi.restoreAllMocks();
   });
 
-  it('connects when the button is pressed', async () => {
-    const { onConnect } = renderHeader();
-    await userEvent.click(screen.getByRole('button', { name: 'Connect Wallet' }));
+  // Connecting is the board's step, the page's one primary action: a second
+  // connect button here would compete with it.
+  it('has no button without an account, with or without a wallet', () => {
+    renderHeader();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    delete window.ethereum;
+    renderHeader({ connecting: true });
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('asks the wallet again when the account button is pressed', async () => {
+    const { onConnect } = renderHeader({ address: ACCOUNT });
+    await userEvent.click(screen.getByRole('button', { name: /0x7099/ }));
     expect(onConnect).toHaveBeenCalledOnce();
   });
 
-  it('disables the button while the wallet prompt is open', () => {
-    renderHeader({ connecting: true });
-    expect(screen.getByRole('button', { name: /Connecting/ })).toBeDisabled();
+  it('disables the account button while the wallet prompt is open', () => {
+    renderHeader({ address: ACCOUNT, connecting: true });
+    expect(screen.getByRole('button', { name: /0x7099/ })).toBeDisabled();
   });
 
   it('shows a calm notice as status, not as an alert', () => {
@@ -44,8 +54,6 @@ describe('HeaderComponent', () => {
       'status',
     );
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    // The button is usable again.
-    expect(screen.getByRole('button', { name: 'Connect Wallet' })).toBeEnabled();
   });
 
   it('shows a failure as an alert', () => {
@@ -55,15 +63,6 @@ describe('HeaderComponent', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(
       "Couldn't connect your wallet: boom",
     );
-  });
-
-  // The missing-wallet message itself comes from useWallet; the integration
-  // test in useWallet.test.tsx covers it end to end.
-  it('still hands a click to the hook without a wallet', async () => {
-    delete window.ethereum;
-    const { onConnect } = renderHeader();
-    await userEvent.click(screen.getByRole('button', { name: 'No Wallet Found' }));
-    expect(onConnect).toHaveBeenCalledOnce();
   });
 
   it("shows the app's network before the wallet reports one, without the green dot", () => {

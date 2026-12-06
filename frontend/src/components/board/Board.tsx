@@ -59,14 +59,25 @@ export function Board({ title, words, label, aside, tiles, children, headingRef 
   );
 }
 
-// The three numbers as a still, for a visitor who can't pick one yet: what
-// the game is, at a glance, without three dead buttons.
-export function IdleTiles() {
+const TILES = [1n, 2n, 3n];
+
+type IdleTilesProps = {
+  // The guess that is in (locked in, or just played): its tile is lit and
+  // the other two go blank, as flaps not in play.
+  lit?: bigint;
+};
+
+// The three numbers as a still, when none can be picked (a visitor, a guess
+// already in, the cooldown): what the game is, at a glance, without three
+// dead buttons. Decoration: the words beside it say the same.
+export function IdleTiles({ lit }: IdleTilesProps) {
   return (
     <div className='idleTiles' aria-hidden='true'>
-      <span>1</span>
-      <span>2</span>
-      <span>3</span>
+      {TILES.map((number) => (
+        <span key={number.toString()} className={number === lit ? 'lit' : undefined}>
+          {lit === undefined || number === lit ? number.toString() : ''}
+        </span>
+      ))}
     </div>
   );
 }

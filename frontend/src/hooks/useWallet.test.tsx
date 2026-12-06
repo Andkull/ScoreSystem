@@ -4,7 +4,7 @@ import { UserRejectedRequestError } from 'viem';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { connectWallet } from '../blockchain/contractFunctions';
 import { UserFacingError } from '../blockchain/errors';
-import { HeaderComponent } from '../components/header/HeaderComponent';
+import { NextStep } from '../components/onboarding/NextStep';
 import { useWallet } from './useWallet';
 
 vi.mock('../blockchain/contractFunctions', () => ({ connectWallet: vi.fn() }));
@@ -223,37 +223,39 @@ describe('useWallet', () => {
   });
 });
 
-// The header and the real hook together, as App wires them.
-function WalletHeader() {
-  const { address, connecting, notice, connect } = useWallet();
+// The connect step and the real hook together, as App wires them: the step
+// is the page's only connect button (the header has none before an account).
+// Without a wallet the step is "install", a link, so connect is never asked;
+// the hook's own missing-wallet notice is covered above.
+function WalletStep() {
+  const { connecting, notice, connect } = useWallet();
   return (
-    <HeaderComponent
-      address={address}
+    <NextStep
+      step='connect'
       connecting={connecting}
-      notice={notice}
       onConnect={connect}
+      walletNotice={notice}
+      network={{
+        chainId: undefined,
+        chainUnknown: false,
+        wrongChain: false,
+        switching: false,
+        switchNetwork: async () => {},
+      }}
+      registering={false}
+      canRegister={false}
+      onRegister={() => {}}
     />
   );
 }
 
-describe('HeaderComponent with useWallet', () => {
+describe('the connect step with useWallet', () => {
   afterEach(() => {
     delete window.ethereum;
   });
 
-  it('explains a missing wallet inline, never with a browser alert', async () => {
-    delete window.ethereum;
+  it('shows a rejected prompt calmly, never with a browser alert, and leaves the button usable', async () => {
     const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
-    render(<WalletHeader />);
-
-    await userEvent.click(screen.getByRole('button', { name: 'No Wallet Found' }));
-
-    // The network label is a status too; this one is the notice.
-    expect(screen.getByText(/No wallet extension found/)).toHaveAttribute('role', 'status');
-    expect(alert).not.toHaveBeenCalled();
-  });
-
-  it('shows a rejected prompt calmly and leaves the button usable', async () => {
     window.ethereum = {
       request: async () => [],
       on: vi.fn(),
@@ -262,12 +264,13 @@ describe('HeaderComponent with useWallet', () => {
     vi.mocked(connectWallet).mockRejectedValue(
       new UserRejectedRequestError(new Error('User denied')),
     );
-    render(<WalletHeader />);
+    render(<WalletStep />);
 
-    await userEvent.click(screen.getByRole('button', { name: 'Connect Wallet' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Connect wallet' }));
 
     expect(await screen.findByText(/Connection cancelled/)).toHaveAttribute('role', 'status');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Connect Wallet' })).toBeEnabled();
+    expect(alert).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Connect wallet' })).not.toHaveAttribute('aria-disabled');
   });
 });
