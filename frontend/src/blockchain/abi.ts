@@ -709,5 +709,10 @@ export const scoreSystemAbi = [
     "type": "error",
     "name": "ZeroAmount",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "ZeroCommit",
+    "inputs": []
   }
 ] as const;

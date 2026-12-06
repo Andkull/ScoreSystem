@@ -606,6 +606,39 @@ contract ScoreSystemTest is Test {
         game.commit(_hash(2, SALT, user1));
     }
 
+    /// A zero hash is refused before anything changes (no forfeit, no cooldown): 0 is the "no commit" value.
+    function test_RevertIfZeroCommit() public {
+        _registerWithPoints(user1, 0);
+        vm.prank(user1);
+        vm.expectRevert(ScoreSystem.ZeroCommit.selector);
+        game.commit(bytes32(0));
+        assertEq(game.getPlayerData(user1).lastPlayed, 0);
+
+        // With a commit pending and the cooldown over, the earlier commit is not forfeited.
+        uint256 commitBlock = _commit(user1, 1, SALT);
+        vm.warp(block.timestamp + 1 days);
+        vm.roll(commitBlock + 1);
+        vm.recordLogs();
+        vm.prank(user1);
+        vm.expectRevert(ScoreSystem.ZeroCommit.selector);
+        game.commit(bytes32(0));
+        assertEq(_gameLogCount(), 0);
+        assertEq(game.getPlayerData(user1).commitBlock, commitBlock);
+    }
+
+    /// Order of checks: registration first, then the zero hash, then the cooldown.
+    function test_ZeroCommitCheckOrder() public {
+        vm.prank(user1);
+        vm.expectRevert(ScoreSystem.NotRegistered.selector);
+        game.commit(bytes32(0));
+
+        _registerWithPoints(user1, 0);
+        _commit(user1, 1, SALT);
+        vm.prank(user1);
+        vm.expectRevert(ScoreSystem.ZeroCommit.selector);
+        game.commit(bytes32(0));
+    }
+
     /// The cooldown runs from the commit, not from the reveal.
     function test_CooldownStartsAtCommit() public {
         _registerWithPoints(user1, 0);
@@ -997,6 +1030,63 @@ contract ScoreSystemTest is Test {
         assertEq(_gameLogCount(), 1);
     }
 
+    /// Pins an assumption behind "an unrevealed commit is a loss": on a real chain the reveal window
+    /// (REVEAL_WINDOW blocks) is far shorter than the cooldown. At whole-block granularity the window has
+    /// closed by the end of the cooldown for any steady block time up to COOLDOWN_TIME / (REVEAL_WINDOW + 1)
+    /// = 336 s. Ethereum L1 has 12 s blocks.
+    function test_RevealWindowShorterThanCooldownOnRealChain() public view {
+        assertLt(game.REVEAL_WINDOW() * 12, game.COOLDOWN_TIME());
+        assertEq(game.COOLDOWN_TIME() / (game.REVEAL_WINDOW() + 1), 336);
+    }
+
+    /// With steady block times the earliest next commit always finds the old window closed, so a forfeit at
+    /// commit only ever hits a commit that could no longer be revealed. Only an idle chain (Anvil) reaches
+    /// a forfeit inside the window, see test_NewCommitAfterCooldownForfeitsUnrevealedCommit.
+    function testFuzz_ForfeitAtCommitHitsClosedWindowAtSteadyBlockTimes(uint256 blockTime) public {
+        blockTime = bound(blockTime, 1, game.COOLDOWN_TIME() / (game.REVEAL_WINDOW() + 1));
+        _registerWithPoints(user1, 0);
+        uint256 commitBlock = _commit(user1, 1, SALT);
+
+        vm.warp(block.timestamp + game.COOLDOWN_TIME());
+        vm.roll(commitBlock + game.COOLDOWN_TIME() / blockTime);
+        assertTrue(game.getPlayerData(user1).commitExpired);
+
+        vm.expectEmit(true, false, false, true, address(game));
+        emit ScoreSystem.CommitForfeited(user1, commitBlock);
+        _commit(user1, 2, SALT);
+    }
+
+    /// A commit replaced while its window is still open (Anvil): the old one is forfeited, the new one
+    /// is the only one that can be revealed, and it resolves from its own block's hash.
+    function testFuzz_CommitReplacedInsideWindow(uint256 delay, uint256 gap, bytes32 newSalt, uint256 guess) public {
+        delay = bound(delay, 1, game.REVEAL_WINDOW());
+        gap = bound(gap, game.COOLDOWN_TIME(), game.STREAK_WINDOW());
+        guess = bound(guess, 1, 3);
+        vm.assume(newSalt != SALT);
+        _registerWithPoints(user1, 0);
+        uint256 oldBlock = _commit(user1, 1, SALT);
+        vm.roll(oldBlock + delay);
+        vm.warp(block.timestamp + gap);
+        assertFalse(game.getPlayerData(user1).commitExpired);
+
+        vm.expectEmit(true, false, false, true, address(game));
+        emit ScoreSystem.CommitForfeited(user1, oldBlock);
+        uint256 newBlock = _commit(user1, guess, newSalt);
+        vm.roll(newBlock + 1);
+
+        vm.prank(user1);
+        vm.expectRevert(ScoreSystem.CommitMismatch.selector);
+        game.reveal(1, SALT);
+
+        uint256 correct = _draw(newBlock, newSalt, user1);
+        vm.prank(user1);
+        game.reveal(guess, newSalt);
+        ScoreSystem.PlayerView memory p = game.getPlayerData(user1);
+        assertEq(p.score, guess == correct ? game.WIN_REWARD() : 0);
+        assertEq(p.currentStreak, guess == correct ? 1 : 0);
+        assertEq(p.commitBlock, 0);
+    }
+
     // --- Streaks (#37) ---
 
     function test_StreakGrowsOnWins() public {
@@ -1106,6 +1196,53 @@ contract ScoreSystemTest is Test {
         assertEq(game.getPlayerData(user1).bestStreak, 1);
         // Stored-state only, like nextPlayAt.
         assertEq(game.getPlayerData(user1).streakDeadline, p.streakDeadline);
+    }
+
+    /// A win revealed exactly at the streak deadline still counts towards the streak.
+    function test_RevealAtStreakDeadlineExtendsStreak() public {
+        _registerWithPoints(user1, 0);
+        vm.warp(1_000_000);
+        _play(user1, 1, true);
+        vm.warp(1_000_000 + 1 days);
+        uint256 commitBlock = _commit(user1, 1, SALT);
+
+        vm.roll(commitBlock + 10);
+        vm.warp(1_000_000 + 1 days + game.STREAK_WINDOW());
+        _forceDraw(commitBlock, SALT, user1, 1);
+        vm.expectEmit(true, false, false, true, address(game));
+        emit ScoreSystem.StreakUpdated(user1, 2, 2);
+        vm.prank(user1);
+        game.reveal(1, SALT);
+        assertEq(game.getPlayerData(user1).currentStreak, 2);
+    }
+
+    /// Anvil only (an idle chain, so the reveal can land past the streak deadline inside 256 blocks): a win revealed after the streak
+    /// deadline earns its points but does not extend the lapsed streak, so StreakUpdated never reports a
+    /// value the view would not show.
+    function test_LateRevealAfterStreakDeadlineDoesNotExtendStreak() public {
+        _registerWithPoints(user1, 0);
+        vm.warp(1_000_000);
+        _play(user1, 1, true);
+        vm.warp(1_000_000 + 1 days);
+        uint256 commitBlock = _commit(user1, 1, SALT);
+
+        vm.roll(commitBlock + 10);
+        vm.warp(1_000_000 + 1 days + game.STREAK_WINDOW() + 1);
+        _forceDraw(commitBlock, SALT, user1, 1);
+        vm.recordLogs();
+        vm.prank(user1);
+        game.reveal(1, SALT);
+        assertEq(_gameLogCount(), 1); // GamePlayed only: no StreakUpdated.
+
+        ScoreSystem.PlayerView memory p = game.getPlayerData(user1);
+        assertEq(p.score, 2 * game.WIN_REWARD());
+        assertEq(p.currentStreak, 0);
+        assertEq(p.bestStreak, 1);
+
+        // The next commit stores the reset.
+        vm.expectEmit(true, false, false, true, address(game));
+        emit ScoreSystem.StreakUpdated(user1, 0, 1);
+        _commit(user1, 2, SALT);
     }
 
     /// Model of the streak rules, compared with the contract over random intervals and outcomes.

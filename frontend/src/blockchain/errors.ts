@@ -42,7 +42,10 @@ const customErrorMessages: {
     "It's too late to reveal this guess, so it counts as a loss. You can play again once your cooldown ends.",
   CommitMismatch: () =>
     "This doesn't match the guess you locked in. Reveal with the same number and secret.",
-  BlockhashUnavailable: () => "The draw isn't available right now. Try revealing again.",
+  // Unreachable on Ethereum L1 inside the reveal window; retrying can't help.
+  BlockhashUnavailable: () =>
+    "This round can't be resolved, so it counts as a loss. You can play again once your cooldown ends.",
+  ZeroCommit: () => "Your guess couldn't be locked in. Make your guess again.",
   ReceiverNotMember: () => "This address isn't a registered member.",
   InsufficientPoints: ([have, need]) =>
     `You need ${need} points but have ${have}.`,

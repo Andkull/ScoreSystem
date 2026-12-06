@@ -97,6 +97,12 @@ describe('getErrorMessage: ScoreSystem custom errors', () => {
     ['TshirtAlreadyClaimed', [], "You've already claimed your T-shirt."],
     ['ZeroAmount', [], 'Enter a whole number of points greater than 0.'],
     ['SelfTransfer', [], "You can't send points to yourself."],
+    ['ZeroCommit', [], "Your guess couldn't be locked in. Make your guess again."],
+    [
+      'BlockhashUnavailable',
+      [],
+      "This round can't be resolved, so it counts as a loss. You can play again once your cooldown ends.",
+    ],
   ])('%s(%o) → %s', (name, args, message) => {
     expect(getErrorMessage(revertWithCustom(name, args), NOW_MS)).toBe(message);
   });
@@ -161,8 +167,8 @@ describe('getErrorMessage: ScoreSystem custom errors', () => {
     // Deliberately pinned: adding a contract error should be a conscious
     // change here too, not only a new entry in the message table.
     // 18: #2 added NoPendingCommit, RevealTooEarly, RevealWindowClosed,
-    // CommitMismatch and BlockhashUnavailable.
-    expect(names).toHaveLength(18);
+    // CommitMismatch and BlockhashUnavailable; 19: ZeroCommit (#2 review).
+    expect(names).toHaveLength(19);
     for (const name of names) {
       const item = scoreSystemAbi.find(
         (entry) => entry.type === 'error' && entry.name === name,

@@ -37,14 +37,14 @@ The game's numbers are public constants, so clients read them instead of hardcod
 
 A game takes two transactions:
 
-1. **`commit(bytes32 hash)`** locks in a hidden guess and starts the cooldown. Emits `Committed(player, commitHash, commitBlock)`.
+1. **`commit(bytes32 hash)`** locks in a hidden guess and starts the cooldown. Emits `Committed(player, commitHash, commitBlock)`. A zero hash reverts with `ZeroCommit` (0 means "no commit").
 2. **`reveal(uint256 guess, bytes32 salt)`** from the block after the commit up to 256 blocks after it. The contract checks the hash, then draws the winning number from the hash of the commit block, which didn't exist when the guess was committed:
 
    ```solidity
    correct = uint256(keccak256(abi.encode(blockhash(commitBlock), salt, player))) % 3 + 1;
    ```
 
-   Emits `GamePlayed(player, won, guessedNumber, correctNumber)`, plus `StreakUpdated` on a win.
+   Emits `GamePlayed(player, won, guessedNumber, correctNumber)`, plus `StreakUpdated` when a win grows the streak. Only revealed games emit `GamePlayed`, so counting those logs undercounts losses: an abandoned commit shows up only as `CommitForfeited` on the next commit, or not at all if the player stops.
 
 **The hash** is `keccak256(abi.encode(uint256 guess, bytes32 salt, address player))`: standard ABI encoding, not `encodePacked`, so every field is a full 32-byte word and there is no packing ambiguity. In viem:
 
@@ -55,24 +55,25 @@ const hash = keccak256(encodeAbiParameters(
 ));
 ```
 
-Use a fresh random 32-byte salt for every game and keep it until the reveal. Golden vector (checked in `test_CommitHashGoldenVector`): guess `2`, salt `0x00…01` (`bytes32(uint256(1))`), player `0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266` gives `0xf545719bd851c898b8ddbcf3d4e83b6c65e24dbd7ea7e00b0e540817cf321eb7`.
+Use a fresh random 32-byte salt for every game and keep it until the reveal. A guessable salt (a counter, a word) gives the guess away: with only three possible guesses, anyone can hash each one against the commit. Golden vector (checked in `test_CommitHashGoldenVector`): guess `2`, salt `0x00…01` (`bytes32(uint256(1))`), player `0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266` gives `0xf545719bd851c898b8ddbcf3d4e83b6c65e24dbd7ea7e00b0e540817cf321eb7`.
 
-**Reveal errors:** `NoPendingCommit`, `RevealTooEarly(firstRevealBlock)` (same block as the commit), `RevealWindowClosed(lastRevealBlock)` (more than 256 blocks later), `CommitMismatch` (wrong guess or salt, or someone else's preimage: the player is part of the hash), `InvalidGuess(guess)` (a committed guess outside 1–3), `BlockhashUnavailable` (never expected inside the window).
+**Reveal errors:** `NoPendingCommit`, `RevealTooEarly(firstRevealBlock)` (same block as the commit), `RevealWindowClosed(lastRevealBlock)` (more than 256 blocks later), `CommitMismatch` (wrong guess or salt, or someone else's preimage: the player is part of the hash), `InvalidGuess(guess)` (a committed guess outside 1–3), `BlockhashUnavailable` (a defensive guard: unreachable on Ethereum L1, where `blockhash` covers exactly the reveal window).
 
 **Unrevealed commits are losses.** A commit that is never revealed earns nothing. The next `commit` (allowed once the cooldown has passed) records it with `CommitForfeited(player, commitBlock)`, whether its window has closed or not: on Anvil a day can pass in a few blocks, so this keeps a player with a lost salt from being locked out, and forfeiting is never better than revealing. `getPlayerData(...).commitExpired` shows an expired commit before that happens.
 
-**Gas.** Gas estimation is accurate again: at reveal time the commit block's hash is fixed, so a simulation takes the same path as the mined transaction. Worst cases from `forge test --gas-report` are execution gas only, a lower bound: `commit` 92,922, `reveal` 98,267 (first win). A real transaction adds 21,000 plus calldata, so the frontend's fixed 100k limit from `playGame` would be too low for `reveal`; #18 should drop it and use the estimate.
+**Gas.** Gas estimation is accurate again: at reveal time the commit block's hash is fixed, so a simulation takes the same path as the mined transaction. Worst cases from `forge test --gas-report` are execution gas only, a lower bound: `commit` 92,949, `reveal` 100,679 (first win). A real transaction adds 21,000 plus calldata, so the frontend's fixed 100k limit from `playGame` would be too low for `reveal`; #18 should drop it and use the estimate.
 
 ## 🔥 Streaks
 
 A streak counts days **won**, and the gap is measured between commits:
 
 - A win adds 1 to `currentStreak` (and raises `bestStreak` if it passes it). A loss, including an unrevealed commit, leaves it unchanged.
+- A win revealed after the streak deadline (`lastPlayed + STREAK_WINDOW`) still earns its points but doesn't add to the lapsed streak, so `StreakUpdated` never reports a value `getPlayerData` wouldn't show. Only an idle chain such as Anvil can get there: on a real chain the 256-block reveal window closes long before.
 - If more than `STREAK_WINDOW` (two cooldowns, 2 days) passes between two commits, the streak resets to 0 at the second commit (`StreakUpdated(player, 0, bestStreak)`), before that game's result applies. A commit exactly `STREAK_WINDOW` after the previous one keeps the streak.
 - An unrevealed commit is still a play on time: it keeps the streak alive for the next one.
 - `StreakUpdated(player, currentStreak, bestStreak)` is emitted whenever either value changes.
 
-> **Note on randomness:** a player can't predict the result, but the producer of the commit block could bias it by withholding a block. Fine for a points game; a deployment with real value would use a verifiable randomness source such as Chainlink VRF.
+> **Note on randomness:** a player can't predict the result, but it is not fair against whoever makes the blocks. The producer of the commit block, or anyone colluding with it (a builder, a sequencer), can choose that block's hash and so win every time, not just bias it by withholding a block. On local Anvil anyone with RPC access can do the same (`evm_snapshot`/`evm_revert`, `evm_setNextBlockTimestamp`). The contract assumes local Anvil; there is no Sepolia deployment in v2. On some L2s (Arbitrum, for example) `block.number` and `blockhash` don't have L1 semantics, so re-check the window and the draw before deploying to one. Fine for a points game on a local chain; anything of real value should use a verifiable randomness source such as Chainlink VRF.
 
 ## 🛠️ Prerequisites
 

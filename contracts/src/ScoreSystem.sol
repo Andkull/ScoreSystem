@@ -7,8 +7,10 @@ import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 /// @title ScoreSystem
 /// @notice A daily guess-the-number game (1, 2 or 3) with points, transfers and a T-shirt to redeem.
 /// @dev A game is played in two steps (commit–reveal, #2): `commit` locks in a hidden guess and starts
-/// the cooldown; `reveal` resolves it in a later block from the commit block's hash, which nobody knows
-/// when the guess is committed. Streaks (#37) count won games and reset after a long gap between plays.
+/// the cooldown; `reveal` resolves it in a later block from the commit block's hash, which a player
+/// cannot know when the guess is committed. The producer of the commit block can choose that hash, so
+/// this is not fair against block producers (see `reveal` and README Limitations). Assumed chain: local
+/// Anvil. Streaks (#37) count won games and reset after a long gap between plays.
 contract ScoreSystem is Ownable2Step {
     /// @dev Storage layout. Field order is free to change before #7 packs it (e.g. lastPlayed and
     /// commitBlock as uint64, the streaks as uint32); `PlayerView` keeps the read API stable.
@@ -31,7 +33,8 @@ contract ScoreSystem is Ownable2Step {
     /// @param lastPlayed Unix seconds of the last `commit` (a play starts at its commit), or 0 if never played.
     /// @param nextPlayAt Same value as `nextPlayAt(user)`.
     /// @param commitHash The pending commit's hash, or 0 if none is pending.
-    /// @param commitBlock The block of the pending commit, or 0 if none is pending.
+    /// @param commitBlock The block of the pending commit, or 0 if none is pending. `commitBlock != 0` is
+    /// the signal that a commit is pending (whether its window is still open or not, see `commitExpired`).
     /// @param revealDeadlineBlock The last block in which the pending commit can be revealed, or 0 if none.
     /// @param commitExpired True if a commit is pending and its reveal window has closed: it counts as a
     /// loss and is cleared by the next `commit`. The one field that depends on `block.number`.
@@ -77,11 +80,15 @@ contract ScoreSystem is Ownable2Step {
     /// @notice A hidden guess was committed in `commitBlock`; the cooldown starts now.
     event Committed(address indexed player, bytes32 commitHash, uint256 commitBlock);
     /// @notice A committed guess was revealed and resolved.
+    /// @dev Only revealed games emit this, so counting `GamePlayed` logs undercounts losses (#18): an
+    /// abandoned commit is a loss that shows up only as `CommitForfeited` on the next commit, or never
+    /// if the player stops playing.
     event GamePlayed(address indexed player, bool won, uint256 guessedNumber, uint256 correctNumber);
     /// @notice The unrevealed commit from `commitBlock` was resolved as a loss by a newer commit
     /// (its reveal window had closed, or the player committed again after the cooldown).
     event CommitForfeited(address indexed player, uint256 commitBlock);
-    /// @notice The player's streak changed: a win added one, or a gap of more than STREAK_WINDOW reset it.
+    /// @notice The player's streak changed: a win revealed by the streak deadline added one, or a gap of
+    /// more than STREAK_WINDOW reset it.
     event StreakUpdated(address indexed player, uint256 currentStreak, uint256 bestStreak);
     event PointsTransferred(address indexed from, address indexed to, uint256 amount);
     event TshirtWon(address indexed member);
@@ -104,7 +111,11 @@ contract ScoreSystem is Ownable2Step {
     /// @notice The guess and salt do not hash to the caller's commit.
     error CommitMismatch();
     /// @notice The commit block's hash is unavailable, so there is nothing fair to draw from.
+    /// @dev A defensive guard: unreachable on Ethereum L1, where `blockhash` covers exactly the reveal
+    /// window. Kept for chains whose `blockhash` differs (some L2s) and for test overrides.
     error BlockhashUnavailable();
+    /// @notice The commit hash is zero, the value that means "no commit".
+    error ZeroCommit();
     /// @notice The receiving address `to` has not registered.
     error ReceiverNotMember(address to);
     /// @notice The caller has `have` points but the action needs `need`.
@@ -145,7 +156,10 @@ contract ScoreSystem is Ownable2Step {
     /// If more than STREAK_WINDOW has passed since the previous commit, the streak resets here
     /// (`StreakUpdated`). Reveal with `reveal(guess, salt)` in a later block, within REVEAL_WINDOW blocks.
     /// @param commitHash `keccak256(abi.encode(uint256 guess, bytes32 salt, address player))`, see `commitHashOf`.
+    /// The salt must be 32 random bytes: with a guessable salt anyone can try the three guesses against
+    /// the hash and read the guess before the reveal. Must not be zero (`ZeroCommit`).
     function commit(bytes32 commitHash) external onlyMember {
+        if (commitHash == bytes32(0)) revert ZeroCommit();
         Player storage p = players[msg.sender];
         uint256 last = p.lastPlayed;
         uint256 next = _nextPlayAt(last);
@@ -169,8 +183,9 @@ contract ScoreSystem is Ownable2Step {
     /// @notice Step 2 of a game: reveal the committed guess and resolve it.
     /// @dev Works from the block after the commit up to REVEAL_WINDOW blocks after it. The winning number is
     /// `keccak256(abi.encode(blockhash(commitBlock), salt, player)) % 3 + 1`: the commit block's hash does
-    /// not exist when the guess is committed. A win adds WIN_REWARD and one to the streak; a loss changes
-    /// neither. Emits `GamePlayed`, and `StreakUpdated` on a win.
+    /// not exist when the guess is committed. A win adds WIN_REWARD, and one to the streak if revealed by
+    /// the streak deadline (`lastPlayed + STREAK_WINDOW`; a later reveal is only possible on an idle chain
+    /// such as Anvil). A loss changes neither. Emits `GamePlayed`, and `StreakUpdated` when the streak grows.
     /// @param guess The committed guess, 1, 2 or 3.
     /// @param salt The secret salt used in the commit hash.
     function reveal(uint256 guess, bytes32 salt) external onlyMember {
@@ -184,21 +199,33 @@ contract ScoreSystem is Ownable2Step {
         bytes32 seed = blockhash(commitBlock);
         if (seed == bytes32(0)) revert BlockhashUnavailable();
 
-        // A block producer can only bias this by withholding the commit block; see README Limitations.
+        // Not fair against block producers: whoever produces the commit block (or a builder or sequencer
+        // colluding with it) can choose its hash and so win every time, and on local Anvil anyone with RPC
+        // access can do the same (evm_snapshot/evm_revert, evm_setNextBlockTimestamp). Assumed chain: local
+        // Anvil. `blockhash` and `block.number` don't have L1 semantics on some L2s (e.g. Arbitrum), so
+        // re-check the window and the draw before deploying to one. Use VRF for anything of real value;
+        // see README Limitations.
         uint256 result = (uint256(keccak256(abi.encode(seed, salt, msg.sender))) % 3) + 1;
         bool won = guess == result;
 
         p.commitHash = bytes32(0);
         p.commitBlock = 0;
-        if (won) {
-            p.score += WIN_REWARD;
-            uint256 streak = p.currentStreak + 1;
+        bool streakGrew = won && block.timestamp <= p.lastPlayed + STREAK_WINDOW;
+        uint256 streak;
+        uint256 best;
+        if (won) p.score += WIN_REWARD;
+        if (streakGrew) {
+            streak = p.currentStreak + 1;
+            best = p.bestStreak;
             p.currentStreak = streak;
-            if (streak > p.bestStreak) p.bestStreak = streak;
+            if (streak > best) {
+                best = streak;
+                p.bestStreak = best;
+            }
         }
 
         emit GamePlayed(msg.sender, won, guess, result);
-        if (won) emit StreakUpdated(msg.sender, p.currentStreak, p.bestStreak);
+        if (streakGrew) emit StreakUpdated(msg.sender, streak, best);
     }
 
     /// @notice Sends `amount` of the caller's points to another registered player.
@@ -251,7 +278,8 @@ contract ScoreSystem is Ownable2Step {
     /// `keccak256(encodeAbiParameters(...))` with the same types reproduces it exactly.
     /// @dev Binding the player stops anyone from copying another player's commit or reveal.
     /// @param guess The guess, 1, 2 or 3.
-    /// @param salt A secret random 32-byte value; keep it until the reveal.
+    /// @param salt A secret, random 32-byte value (not a counter or a word): with a guessable salt, anyone
+    /// can hash the three possible guesses and read yours from the commit. Keep it until the reveal.
     /// @param player The address that will commit and reveal.
     /// @return The commit hash.
     function commitHashOf(uint256 guess, bytes32 salt, address player) public pure returns (bytes32) {
