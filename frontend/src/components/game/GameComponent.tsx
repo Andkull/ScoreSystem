@@ -29,12 +29,12 @@ function formatDuration(totalSeconds: number) {
     : `${minutes}m ${seconds}s`;
 }
 
-// Undefined until the config loads: a bare "Cooldown" chip would read as
-// "you're on cooldown", so the badge is left out instead.
 function pointsLabel(amount: bigint) {
   return `${amount.toString()} ${amount === 1n ? 'point' : 'points'}`;
 }
 
+// Undefined until the config loads: a bare "Cooldown" chip would read as
+// "you're on cooldown", so the badge is left out instead.
 function formatCooldown(cooldownTime?: bigint) {
   if (cooldownTime === undefined) return undefined;
   if (cooldownTime === 0n) return 'No cooldown';

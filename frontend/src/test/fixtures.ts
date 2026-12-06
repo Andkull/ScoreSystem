@@ -1,3 +1,4 @@
+import { zeroHash } from 'viem';
 import type { PlayerData } from '../blockchain/contractFunctions';
 
 // One place to build a player as the contract returns it, so a new
@@ -10,6 +11,14 @@ export function playerData(overrides: Partial<PlayerData> = {}): PlayerData {
     wonTshirt: false,
     lastPlayed: 0n,
     nextPlayAt: 0n,
+    // No pending commit (#2) and no streak yet (#37).
+    commitHash: zeroHash,
+    commitBlock: 0n,
+    revealDeadlineBlock: 0n,
+    commitExpired: false,
+    currentStreak: 0n,
+    bestStreak: 0n,
+    streakDeadline: 0n,
     ...overrides,
   };
 }
