@@ -1,9 +1,24 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { TransactionReceipt } from 'viem';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { GameConfig } from '../../blockchain/contractFunctions';
+import {
+  registerPlayer,
+  type GameConfig,
+} from '../../blockchain/contractFunctions';
 import { useGameConfig } from '../../hooks/useGameConfig';
 import { usePlayerData } from '../../hooks/usePlayerData';
+import {
+  AWAITING_WALLET,
+  controlledWrite,
+  expectBusy,
+  expectOutcomeFocused,
+  expectSendable,
+  REJECTED,
+  TX_HASH,
+  userRejection,
+  WAITING,
+} from '../../test/tx';
 import { BodyComponent } from './BodyComponent';
 import { playerData } from '../../test/fixtures';
 
@@ -291,5 +306,74 @@ describe('BodyComponent chain status', () => {
     });
     render(<BodyComponent address={PLAYER} />);
     expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(1);
+  });
+});
+
+describe('BodyComponent registration', () => {
+  beforeEach(() => {
+    vi.mocked(useGameConfig).mockReturnValue(configState());
+    vi.mocked(usePlayerData).mockReturnValue({
+      player: playerData({ score: 0n, registered: false, wonTshirt: false, lastPlayed: 0n }),
+      error: undefined,
+      refresh: vi.fn(async () => {}),
+    });
+  });
+
+  const registerButton = () => screen.getByRole('button', { name: /regist/i });
+
+  it('goes awaiting wallet → pending with hash → confirmed', async () => {
+    const write = controlledWrite<TransactionReceipt>();
+    vi.mocked(registerPlayer).mockImplementation(write.impl);
+    render(<BodyComponent address={PLAYER} />);
+    const user = userEvent.setup();
+
+    await user.click(registerButton());
+    expect(screen.getByRole('status')).toHaveTextContent(AWAITING_WALLET);
+    expectBusy(registerButton());
+    expect(registerButton()).toHaveTextContent('Registering...');
+
+    write.submit();
+    expect(screen.getByRole('status')).toHaveTextContent(WAITING);
+    expect(screen.getByText(TX_HASH)).toBeInTheDocument();
+
+    write.resolve({} as TransactionReceipt);
+    expect(
+      await screen.findByText("You're registered. Pick a number to play."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent("You're registered. Pick a number to play.");
+  });
+
+  it('moves focus to the outcome once registered, as the button goes away', async () => {
+    const registered = playerData({ score: 0n, registered: true, wonTshirt: false, lastPlayed: 0n });
+    // The refresh after registering shows the player as registered.
+    const refresh = vi.fn(async () => {
+      vi.mocked(usePlayerData).mockReturnValue({ player: registered, error: undefined, refresh });
+    });
+    vi.mocked(usePlayerData).mockReturnValue({
+      player: { ...registered, registered: false },
+      error: undefined,
+      refresh,
+    });
+    vi.mocked(registerPlayer).mockResolvedValue({} as TransactionReceipt);
+    render(<BodyComponent address={PLAYER} />);
+
+    await userEvent.setup().click(registerButton());
+    const success = await screen.findByText("You're registered. Pick a number to play.");
+    expect(screen.queryByRole('button', { name: /regist/i })).not.toBeInTheDocument();
+    expectOutcomeFocused(success);
+  });
+
+  it('re-enables the button after a rejected wallet prompt', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.mocked(registerPlayer).mockRejectedValue(userRejection());
+    render(<BodyComponent address={PLAYER} />);
+    const user = userEvent.setup();
+
+    await user.click(registerButton());
+
+    expect(await screen.findByText(REJECTED)).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(REJECTED);
+    expectSendable(registerButton());
+    expect(registerButton()).toHaveTextContent('Register to play');
   });
 });

@@ -415,7 +415,7 @@ code {
     color: white;
 }
 
-.primaryButton:hover:not(:disabled) {
+.primaryButton:hover:not(:disabled):not([aria-disabled='true']) {
     filter: brightness(1.1);
     transform: translateY(-1px);
 }
@@ -426,7 +426,7 @@ code {
     color: var(--text);
 }
 
-.secondaryButton:hover:not(:disabled) {
+.secondaryButton:hover:not(:disabled):not([aria-disabled='true']) {
     border-color: #3b4557;
 }
 
@@ -459,14 +459,60 @@ button:disabled {
 /* ---------- Messages ---------- */
 
 .txHint,
-.txError {
+.txError,
+.txWarning {
     margin-top: 14px;
     font-size: 13px;
     line-height: 1.5;
 }
 
+.txWarning {
+    color: var(--warning);
+    overflow-wrap: anywhere;
+}
+
+/* Takes focus when a write settles and its button went away: a visible
+   marker for keyboard users, none after a mouse click. */
+.txStatus:focus {
+    outline: none;
+}
+
+.txStatus:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 4px;
+    border-radius: var(--radius-sm);
+}
+
+.txHashLine {
+    margin-top: 4px;
+}
+
+/* Shows the short form; the full hash (visually hidden) is what is copied. */
+.txHash {
+    white-space: nowrap;
+    user-select: all;
+}
+
+.txHashShort {
+    user-select: none;
+}
+
+.visuallyHidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+}
+
+/* Hints tell the user what to do next, so they need body-text contrast:
+   --muted is 5.7:1 on the card surface (--subtle is 3.0:1). */
 .txHint {
-    color: var(--subtle);
+    color: var(--muted);
 }
 
 .txError {
@@ -497,10 +543,18 @@ button:disabled {
     margin-top: 10px;
 }
 
-/* Busy but still focusable (see RetryButton): look like :disabled */
-.secondaryButton[aria-disabled='true'] {
+/* Busy but still focusable (Retry, Check again, a card's send button while
+   its write is in flight): in progress, not unavailable like :disabled */
+button[aria-disabled='true'] {
+    cursor: progress;
+    opacity: 0.75;
+    box-shadow: none;
+}
+
+/* Sending paused while a write is unconfirmed: nothing is running, so it
+   reads as unavailable (the button names the paused hint, useTransaction) */
+button[aria-disabled='true'][aria-describedby$='-paused'] {
     cursor: not-allowed;
-    opacity: 0.4;
 }
 
 /* Focus lands here after a successful retry; it's a landmark, not a control */

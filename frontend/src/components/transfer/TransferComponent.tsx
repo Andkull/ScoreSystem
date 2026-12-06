@@ -5,16 +5,20 @@ import {
   type PlayerData,
 } from '../../blockchain/contractFunctions';
 import { useMemberLookup } from '../../hooks/useMemberLookup';
+import type { RefreshOptions } from '../../hooks/usePlayerData';
+import { writeKey } from '../../blockchain/pendingWrites';
 import { useTransaction } from '../../hooks/useTransaction';
 import { shortenAddress } from '../../utils/format';
 import { parsePoints } from '../../utils/points';
 import { CardHeading } from '../ui/CardHeading';
 import { TransferIcon } from '../ui/Icons';
+import { TxStatus } from '../ui/TxStatus';
 
 type TransferProps = {
   address?: Address;
   player?: PlayerData;
-  onTransferred: () => Promise<void>;
+  // A refresh of the players on screen; see usePlayerData.
+  onTransferred: (options?: RefreshOptions) => Promise<void>;
 };
 
 export function TransferComponent({
@@ -24,8 +28,13 @@ export function TransferComponent({
 }: TransferProps) {
   const [recipientInput, setRecipientInput] = useState('');
   const [amountInput, setAmountInput] = useState('');
-  const [sent, setSent] = useState<{ to: Address; amount: bigint }>();
-  const transferTx = useTransaction();
+  const transferTx = useTransaction<{ to: Address; amount: bigint }>(
+    writeKey(address, 'transfer'),
+  );
+  const sent =
+    transferTx.status.phase === 'confirmed'
+      ? transferTx.status.result
+      : undefined;
 
   const registered = player?.registered ?? false;
   const score = player?.score ?? 0n;
@@ -43,24 +52,33 @@ export function TransferComponent({
     amountError = `You only have ${score.toString()} points.`;
   }
 
-  const canTransfer =
+  const formValid =
     registered &&
     recipient !== undefined &&
     amount !== undefined &&
-    amount <= score &&
-    !transferTx.pending;
+    amount <= score;
+  // Busy (a write in flight or unconfirmed): aria-disabled rather than
+  // disabled, so keyboard focus stays on the button; `disabled` is for
+  // invalid input only.
+  const busy = !transferTx.canRun;
+  const canTransfer = formValid && !busy;
 
   async function handleTransfer(event: FormEvent) {
     event.preventDefault();
     if (!canTransfer || !recipient || amount === undefined) return;
 
-    setSent(undefined);
-    const receipt = await transferTx.run(
-      () => transferPoints(recipient, amount),
+    const transfer = { to: recipient, amount };
+    const done = await transferTx.run(
+      async (tx) => {
+        await transferPoints(address, recipient, amount, tx.onSubmitted);
+        return transfer;
+      },
       onTransferred,
+      () => transfer,
+      // The recipient's balance changed too: its failed refetch counts.
+      [recipient],
     );
-    if (receipt) {
-      setSent({ to: recipient, amount });
+    if (done) {
       setRecipientInput('');
       setAmountInput('');
     }
@@ -94,7 +112,7 @@ export function TransferComponent({
         value={recipientInput}
         onChange={(e) => {
           setRecipientInput(e.target.value);
-          setSent(undefined);
+          transferTx.reset();
         }}
       />
       {recipientError && (
@@ -115,25 +133,35 @@ export function TransferComponent({
         value={amountInput}
         onChange={(e) => {
           setAmountInput(e.target.value);
-          setSent(undefined);
+          transferTx.reset();
         }}
       />
       {amountError && <p className='txError fieldMessage'>{amountError}</p>}
 
-      <button type='submit' className='primaryButton' disabled={!canTransfer}>
+      <button
+        type='submit'
+        className='primaryButton'
+        disabled={!formValid}
+        aria-disabled={busy || undefined}
+        aria-describedby={transferTx.sendDescription}
+      >
         {transferTx.pending && <span className='spinner' aria-hidden='true' />}
         {transferTx.pending ? 'Transferring...' : 'Transfer Points'}
       </button>
 
-      {transferTx.pending && (
-        <p className='txHint'>Waiting for confirmation...</p>
-      )}
-      {transferTx.error && <p className='txError'>{transferTx.error}</p>}
-      {sent && (
-        <p className='fieldOk txSuccess'>
-          Sent {sent.amount.toString()} points to {shortenAddress(sent.to)}.
-        </p>
-      )}
+      <TxStatus
+        state={transferTx.status}
+        // This card's refresh, not the one stored by the card that sent it
+        // (it may have remounted); the sent transfer's details and recipient
+        // stay stored and are passed to it.
+        onCheckAgain={() => void transferTx.checkAgain({ onSettled: onTransferred })}
+        checking={transferTx.checking}
+        pausedHintId={transferTx.pausedHintId}
+        success={
+          sent &&
+          `Sent ${sent.amount.toString()} points to ${shortenAddress(sent.to)}.`
+        }
+      />
     </form>
   );
 }

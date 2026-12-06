@@ -2,12 +2,15 @@ import { useState } from 'react';
 import type { Address } from 'viem';
 import {
   playGame,
+  readGameResult,
   type GameResult,
   type PlayerData,
 } from '../../blockchain/contractFunctions';
 import { useNow } from '../../hooks/useNow';
+import { writeKey } from '../../blockchain/pendingWrites';
 import { useTransaction } from '../../hooks/useTransaction';
 import { CardHeading } from '../ui/CardHeading';
+import { TxStatus } from '../ui/TxStatus';
 import { CheckIcon, ClockIcon, CrossIcon, DiceIcon } from '../ui/Icons';
 
 type GameProps = {
@@ -29,12 +32,12 @@ function formatDuration(totalSeconds: number) {
     : `${minutes}m ${seconds}s`;
 }
 
-// Undefined until the config loads: a bare "Cooldown" chip would read as
-// "you're on cooldown", so the badge is left out instead.
 function pointsLabel(amount: bigint) {
   return `${amount.toString()} ${amount === 1n ? 'point' : 'points'}`;
 }
 
+// Undefined until the config loads: a bare "Cooldown" chip would read as
+// "you're on cooldown", so the badge is left out instead.
 function formatCooldown(cooldownTime?: bigint) {
   if (cooldownTime === undefined) return undefined;
   if (cooldownTime === 0n) return 'No cooldown';
@@ -52,8 +55,10 @@ export function GameComponent({
   onPlayed,
 }: GameProps) {
   const [guess, setGuess] = useState<bigint>();
-  const [result, setResult] = useState<GameResult>();
-  const playTx = useTransaction();
+  const playTx = useTransaction<GameResult>(writeKey(address, 'play'));
+  // From the confirmed transaction's GamePlayed event.
+  const result =
+    playTx.status.phase === 'confirmed' ? playTx.status.result : undefined;
   const now = useNow();
 
   const registered = player?.registered ?? false;
@@ -62,7 +67,11 @@ export function GameComponent({
   const secondsLeft = Math.max(0, Number(nextPlayAt) - Math.floor(now / 1000));
   const onCooldown = secondsLeft > 0;
   const ready = registered && !onCooldown;
-  const canPlay = ready && !playTx.pending;
+  const canPlay = ready && playTx.canRun;
+  // Busy (a write in flight or unconfirmed): aria-disabled rather than
+  // disabled, so keyboard focus stays on the button; `disabled` is for
+  // invalid input only.
+  const busy = !playTx.canRun;
 
   const badgeText = ready
     ? 'Ready to play'
@@ -74,13 +83,13 @@ export function GameComponent({
     winReward === undefined ? 'You won!' : `You won! +${pointsLabel(winReward)}`;
 
   async function handlePlay() {
-    if (guess === undefined) return;
-    setResult(undefined);
-    const outcome = await playTx.run(() => playGame(guess), onPlayed);
-    if (outcome) {
-      setResult(outcome);
-      setGuess(undefined);
-    }
+    if (!canPlay || guess === undefined) return;
+    const outcome = await playTx.run(
+      (tx) => playGame(address, guess, tx.onSubmitted),
+      onPlayed,
+      readGameResult,
+    );
+    if (outcome) setGuess(undefined);
   }
 
   return (
@@ -123,28 +132,15 @@ export function GameComponent({
 
         <button
           className='primaryButton playButton'
-          disabled={!canPlay || guess === undefined}
+          disabled={!ready || guess === undefined}
+          aria-disabled={busy || undefined}
+          aria-describedby={playTx.sendDescription}
           onClick={handlePlay}
         >
           {playTx.pending && <span className='spinner' aria-hidden='true' />}
           {playTx.pending ? 'Playing...' : 'Play Game'}
         </button>
       </div>
-
-      {result && (
-        <div className={`gameResult ${result.won ? 'won' : 'lost'}`}>
-          <span className='gameResultIcon'>
-            {result.won ? <CheckIcon size={18} /> : <CrossIcon size={18} />}
-          </span>
-          <div>
-            <strong>{result.won ? winText : 'Not this time'}</strong>
-            <span>
-              You guessed {result.guessedNumber.toString()}, the number was{' '}
-              {result.correctNumber.toString()}.
-            </span>
-          </div>
-        </div>
-      )}
 
       {!address && <p className='txHint'>Connect your wallet to play.</p>}
       {address && player && !registered && (
@@ -153,8 +149,34 @@ export function GameComponent({
       {canPlay && guess === undefined && !result && (
         <p className='txHint'>Choose a number, then press Play Game.</p>
       )}
-      {playTx.pending && <p className='txHint'>Waiting for confirmation...</p>}
-      {playTx.error && <p className='txError'>{playTx.error}</p>}
+      <TxStatus
+        state={playTx.status}
+        // This card's callbacks, not the ones stored by the card that sent it
+        // (it may have remounted).
+        onCheckAgain={() =>
+          void playTx.checkAgain({ onSettled: onPlayed, fromReceipt: readGameResult })
+        }
+        checking={playTx.checking}
+        pausedHintId={playTx.pausedHintId}
+        success={
+          result && (
+            <div className={`gameResult ${result.won ? 'won' : 'lost'}`}>
+              <span className='gameResultIcon'>
+                {result.won ? <CheckIcon size={18} /> : <CrossIcon size={18} />}
+              </span>
+              <div>
+                <strong>
+                  {result.won ? winText : 'Not this time'}
+                </strong>
+                <span>
+                  You guessed {result.guessedNumber.toString()}, the number was{' '}
+                  {result.correctNumber.toString()}.
+                </span>
+              </div>
+            </div>
+          )
+        }
+      />
     </div>
   );
 }
