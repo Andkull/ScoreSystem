@@ -57,6 +57,21 @@ On a fresh Anvil node this deploys to `0x5FbDB2315678afecb367f032d93F642f64180aa
 
 The script never holds keys: pass the sender on the command line (`--unlocked --sender` on Anvil, `--account <keystore>` elsewhere).
 
+### Handing over ownership
+
+The owner (the admin in the UI) can't renounce, only hand over, in two steps. Until the new address accepts, the current owner keeps full control and can replace the nominee, or cancel by nominating `address(0)`. On Anvil, moving ownership from account #0 to account #1:
+
+```shell
+GAME=0x5FbDB2315678afecb367f032d93F642f64180aa3
+cast send $GAME "transferOwnership(address)" 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 --unlocked --from 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
+cast send $GAME "acceptOwnership()" --unlocked --from 0x70997970C51812dc3A010C7d01b50e0d17dc79C8
+cast call $GAME "owner()(address)"
+```
+
+Elsewhere, use `--account <keystore>` instead of `--unlocked --from`, and hand over to a hardware wallet or multisig rather than leaving a hot deployer key as owner. The new owner sees the admin panel after reloading the app.
+
+`MAX_ADMIN_GRANT` (50) caps a single grant to catch typos; it doesn't limit the owner's total issuance, since grants can be repeated.
+
 ### Deployment file
 
 After a broadcast the script writes `deployments/<chainId>.json` (Anvil: `deployments/31337.json`):

@@ -10,9 +10,10 @@ import { ShieldIcon } from '../ui/Icons';
 
 type AdminProps = {
   onGiven: () => Promise<void>;
-  // The contract's MAX_ADMIN_GRANT; undefined while the config loads, and the
+  // The contract's MAX_ADMIN_GRANT. The panel only renders once the config
+  // (which includes the owner) has loaded, so this is always known; the
   // contract enforces it regardless.
-  maxGrant?: bigint;
+  maxGrant: bigint;
 };
 
 // Only rendered for the contract admin; the contract enforces it regardless.
@@ -29,8 +30,7 @@ export function AdminComponent({ onGiven, maxGrant }: AdminProps) {
   } = useMemberLookup(memberInput);
 
   const parsed = parsePoints(amountInput);
-  const overLimit =
-    parsed !== undefined && maxGrant !== undefined && parsed > maxGrant;
+  const overLimit = parsed !== undefined && parsed > maxGrant;
   const amount = overLimit ? undefined : parsed;
   const amountError =
     amountInput.trim() && parsed === undefined
@@ -68,9 +68,8 @@ export function AdminComponent({ onGiven, maxGrant }: AdminProps) {
       />
 
       <p className='description'>
-        Award points to any registered member
-        {maxGrant !== undefined && `, up to ${maxGrant} points per award`}. Only
-        you, the contract admin, can see this panel.
+        Award points to any registered member, up to {maxGrant.toString()}{' '}
+        points at a time. Only you, the contract admin, can see this panel.
       </p>
 
       <div className='adminFields'>
@@ -82,13 +81,19 @@ export function AdminComponent({ onGiven, maxGrant }: AdminProps) {
             placeholder='0x...'
             autoComplete='off'
             spellCheck={false}
+            aria-invalid={memberError ? true : undefined}
+            aria-describedby={memberError ? 'adminMember-error' : undefined}
             value={memberInput}
             onChange={(e) => {
               setMemberInput(e.target.value);
               setGiven(undefined);
             }}
           />
-          {memberError && <p className='txError fieldMessage'>{memberError}</p>}
+          {memberError && (
+            <p id='adminMember-error' className='txError fieldMessage' role='alert'>
+              {memberError}
+            </p>
+          )}
           {member && memberData && (
             <p className='fieldOk fieldMessage'>
               Registered member, {memberData.score.toString()} points
@@ -102,16 +107,22 @@ export function AdminComponent({ onGiven, maxGrant }: AdminProps) {
             id='adminAmount'
             type='number'
             min='1'
-            max={maxGrant?.toString()}
+            max={maxGrant.toString()}
             step='1'
             placeholder='Amount of points'
+            aria-invalid={amountError ? true : undefined}
+            aria-describedby={amountError ? 'adminAmount-error' : undefined}
             value={amountInput}
             onChange={(e) => {
               setAmountInput(e.target.value);
               setGiven(undefined);
             }}
           />
-          {amountError && <p className='txError fieldMessage'>{amountError}</p>}
+          {amountError && (
+            <p id='adminAmount-error' className='txError fieldMessage' role='alert'>
+              {amountError}
+            </p>
+          )}
         </div>
       </div>
 

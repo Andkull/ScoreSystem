@@ -14,6 +14,9 @@ contract ScoreSystem is Ownable2Step {
 
     uint256 public constant TSHIRT_COST = 50;
     /// @notice The most points the owner can grant in one `adminGivePoints` call (one T-shirt's worth).
+    /// @dev A guard against typos and against a grant so large that later `+=` overflows; it does not
+    /// limit the owner's total issuance (repeat calls are allowed). A stolen owner key is covered by
+    /// Ownable2Step and key handling, not by this cap.
     uint256 public constant MAX_ADMIN_GRANT = TSHIRT_COST;
     uint256 public constant COOLDOWN_TIME = 1 days;
 

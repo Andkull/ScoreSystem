@@ -148,8 +148,8 @@ export function BodyComponent({ address }: BodyProps) {
           onPurchased={refresh}
         />
 
-        {isAdmin && (
-          <AdminComponent onGiven={refresh} maxGrant={config?.maxAdminGrant} />
+        {isAdmin && config && (
+          <AdminComponent onGiven={refresh} maxGrant={config.maxAdminGrant} />
         )}
       </section>
     </main>

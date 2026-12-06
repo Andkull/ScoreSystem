@@ -396,7 +396,7 @@ contract ScoreSystemTest is Test {
             vm.expectRevert(ScoreSystem.ZeroAmount.selector);
             game.adminGivePoints(user1, amount);
         } else if (amount > game.MAX_ADMIN_GRANT()) {
-            vm.expectRevert(abi.encodeWithSelector(ScoreSystem.GrantTooLarge.selector, amount, 50));
+            vm.expectRevert(abi.encodeWithSelector(ScoreSystem.GrantTooLarge.selector, amount, game.MAX_ADMIN_GRANT()));
             game.adminGivePoints(user1, amount);
         } else {
             vm.expectEmit(true, false, false, true, address(game));
@@ -405,7 +405,7 @@ contract ScoreSystemTest is Test {
         }
 
         (uint256 score,,,) = game.getPlayerData(user1);
-        assertEq(score, amount > 0 && amount <= 50 ? amount : 0);
+        assertEq(score, amount > 0 && amount <= game.MAX_ADMIN_GRANT() ? amount : 0);
     }
 
     function test_TransferOwnershipTwoStep() public {
@@ -416,9 +416,12 @@ contract ScoreSystemTest is Test {
         emit Ownable2Step.OwnershipTransferStarted(owner, newOwner);
         game.transferOwnership(newOwner);
 
-        // Nothing changes until the new owner accepts.
+        // Nothing changes until the new owner accepts: the nominee can't grant yet.
         assertEq(game.owner(), owner);
         assertEq(game.pendingOwner(), newOwner);
+        vm.prank(newOwner);
+        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, newOwner));
+        game.adminGivePoints(user1, 10);
 
         vm.expectEmit(true, true, false, false, address(game));
         emit Ownable.OwnershipTransferred(owner, newOwner);
@@ -436,6 +439,36 @@ contract ScoreSystemTest is Test {
         game.adminGivePoints(user1, 10);
         (uint256 score,,,) = game.getPlayerData(user1);
         assertEq(score, 10);
+    }
+
+    /// A wrongly nominated address can be replaced, and the first nominee then can't accept.
+    function test_OwnerCanReplacePendingOwner() public {
+        address wrong = address(0xBAD);
+        address right = address(0xA11CE);
+        game.transferOwnership(wrong);
+        game.transferOwnership(right);
+        assertEq(game.pendingOwner(), right);
+
+        vm.prank(wrong);
+        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, wrong));
+        game.acceptOwnership();
+
+        vm.prank(right);
+        game.acceptOwnership();
+        assertEq(game.owner(), right);
+    }
+
+    /// Nominating address(0) cancels a pending transfer; the owner keeps control.
+    function test_OwnerCanCancelPendingTransfer() public {
+        address nominee = address(0xA11CE);
+        game.transferOwnership(nominee);
+        game.transferOwnership(address(0));
+        assertEq(game.pendingOwner(), address(0));
+
+        vm.prank(nominee);
+        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, nominee));
+        game.acceptOwnership();
+        assertEq(game.owner(), owner);
     }
 
     function test_RevertIfNonOwnerTransfersOwnership() public {

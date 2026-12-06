@@ -14,8 +14,7 @@ vi.mock('../../hooks/useMemberLookup', () => ({
 
 const MEMBER = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC';
 
-// `undefined` means the config hasn't loaded yet.
-function renderAdmin(maxGrant: bigint | undefined) {
+function renderAdmin(maxGrant: bigint) {
   const onGiven = vi.fn(async () => {});
   render(<AdminComponent onGiven={onGiven} maxGrant={maxGrant} />);
   return { onGiven, user: userEvent.setup() };
@@ -36,7 +35,8 @@ describe('AdminComponent', () => {
 
   it('tells the admin the per-award limit up front', () => {
     renderAdmin(50n);
-    expect(screen.getByText(/up to 50 points per award/i)).toBeInTheDocument();
+    expect(screen.getByText(/up to 50 points at a time/i)).toBeInTheDocument();
+    expect(amountInput()).toHaveAttribute('max', '50');
   });
 
   it('blocks an amount above the limit before it reaches the wallet', async () => {
@@ -44,11 +44,55 @@ describe('AdminComponent', () => {
 
     await user.type(amountInput(), '51');
 
-    expect(
-      screen.getByText('You can award at most 50 points at a time.'),
-    ).toBeInTheDocument();
+    // The error is announced and tied to the field, so a screen reader user
+    // hears why the button is disabled.
+    const error = screen.getByRole('alert');
+    expect(error).toHaveTextContent('You can award at most 50 points at a time.');
+    expect(amountInput()).toHaveAttribute('aria-invalid', 'true');
+    expect(amountInput()).toHaveAccessibleDescription(
+      'You can award at most 50 points at a time.',
+    );
     expect(giveButton()).toBeDisabled();
     expect(adminGivePoints).not.toHaveBeenCalled();
+  });
+
+  it('clears the error and re-enables the button once the amount is fixed', async () => {
+    const { user } = renderAdmin(50n);
+
+    await user.type(amountInput(), '51');
+    expect(giveButton()).toBeDisabled();
+    await user.clear(amountInput());
+    await user.type(amountInput(), '50');
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(amountInput()).not.toHaveAttribute('aria-invalid', 'true');
+    expect(giveButton()).toBeEnabled();
+  });
+
+  it('still asks for a whole number when the amount is 0', async () => {
+    const { user } = renderAdmin(50n);
+
+    await user.type(amountInput(), '0');
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Enter a whole number of points greater than 0.',
+    );
+    expect(giveButton()).toBeDisabled();
+  });
+
+  it('ties the member error to the address field', () => {
+    vi.mocked(useMemberLookup).mockReturnValue({
+      member: undefined,
+      data: undefined,
+      error: "This address isn't a registered member.",
+    });
+    renderAdmin(50n);
+
+    const memberInput = screen.getByLabelText('Member address');
+    expect(memberInput).toHaveAttribute('aria-invalid', 'true');
+    expect(memberInput).toHaveAccessibleDescription(
+      "This address isn't a registered member.",
+    );
   });
 
   it('sends an award of exactly the limit', async () => {
@@ -63,14 +107,5 @@ describe('AdminComponent', () => {
     expect(
       await screen.findByText(/Gave 50 points to/),
     ).toBeInTheDocument();
-  });
-
-  it('leaves the limit to the contract while the config is loading', async () => {
-    const { user } = renderAdmin(undefined);
-
-    await user.type(amountInput(), '51');
-
-    expect(screen.queryByText(/at most/)).not.toBeInTheDocument();
-    expect(giveButton()).toBeEnabled();
   });
 });

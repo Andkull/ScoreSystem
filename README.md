@@ -11,7 +11,7 @@ An on-chain daily guessing game. Players register, guess a number once every 24 
 - **Daily game** – guess a number from 1 to 3; a correct guess earns 10 points. A live countdown shows when you can play again.
 - **Point transfers** – send points to any registered member, with the address, membership and balance checked as you type.
 - **Rewards** – a progress bar tracks your way to 50 points, then redeem them for a T-shirt (one per player).
-- **Admin panel** – shown only to the contract owner, for awarding up to 50 points per award to members.
+- **Admin panel** – shown only to the contract admin, for awarding members up to 50 points at a time.
 - **Readable errors** – the contract reverts with custom errors, which the UI turns into plain messages ("You can play again in 3h 12m", "You need 50 points but have 40"), along with wallet rejections and wrong-network errors.
 
 ## Tech stack

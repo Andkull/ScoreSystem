@@ -18,6 +18,9 @@ const customErrorMessages: {
   ) => string;
 } = {
   // OpenZeppelin Ownable2Step's errors, inherited by ScoreSystem.
+  // Accurate for adminGivePoints, the only owner action the UI sends. It is
+  // also what acceptOwnership reverts with for the wrong caller: revisit the
+  // copy if a hand-over flow is added to the UI.
   OwnableUnauthorizedAccount: () => "Only the admin can do this.",
   OwnableInvalidOwner: () => "That address can't become the admin.",
   GrantTooLarge: ([, max]) => `You can award at most ${max} points at a time.`,
@@ -85,8 +88,8 @@ function revertMessage(
   // A plain `revert("...")` string, e.g. from a contract built before v2.
   if (revert.reason) return revert.reason;
   // A selector the ABI doesn't know (a stale abi.ts is the usual cause):
-  // viem's message would show it as hex. useTransaction logs the original
-  // error; the read path (usePlayerData) doesn't yet, see #14.
+  // viem's message would show it as hex. The original error is logged by
+  // useTransaction (writes) and by the shared query client (reads).
   if (revert.signature) return UNKNOWN_REVERT;
   return undefined;
 }
