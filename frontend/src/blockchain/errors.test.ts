@@ -379,7 +379,7 @@ describe('getConnectNotice', () => {
 // function doesn't exist there) or a shorter tuple than this ABI expects.
 describe('getErrorMessage: contract older than the app', () => {
   const STALE =
-    'This app expects a newer contract version. Check the contract address.';
+    "The contract at this address doesn't match this app. Check the contract address.";
 
   function asReadError(cause: BaseError) {
     return new ContractFunctionExecutionError(cause, {

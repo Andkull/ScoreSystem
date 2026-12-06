@@ -29,8 +29,14 @@ function formatDuration(totalSeconds: number) {
     : `${minutes}m ${seconds}s`;
 }
 
+// Undefined until the config loads: a bare "Cooldown" chip would read as
+// "you're on cooldown", so the badge is left out instead.
+function pointsLabel(amount: bigint) {
+  return `${amount.toString()} ${amount === 1n ? 'point' : 'points'}`;
+}
+
 function formatCooldown(cooldownTime?: bigint) {
-  if (cooldownTime === undefined) return 'Cooldown';
+  if (cooldownTime === undefined) return undefined;
   if (cooldownTime === 0n) return 'No cooldown';
   const seconds = Number(cooldownTime);
   return seconds % 3600 === 0
@@ -58,8 +64,14 @@ export function GameComponent({
   const ready = registered && !onCooldown;
   const canPlay = ready && !playTx.pending;
 
+  const badgeText = ready
+    ? 'Ready to play'
+    : onCooldown
+      ? `Next play in ${formatDuration(secondsLeft)}`
+      : formatCooldown(cooldownTime);
+
   const winText =
-    winReward === undefined ? 'You won!' : `You won! +${winReward.toString()} points`;
+    winReward === undefined ? 'You won!' : `You won! +${pointsLabel(winReward)}`;
 
   async function handlePlay() {
     if (guess === undefined) return;
@@ -78,14 +90,12 @@ export function GameComponent({
         label='DAILY GAME'
         title='Guess the Number'
         aside={
-          <span className={`badge ${ready ? 'ready' : ''}`}>
-            <ClockIcon size={13} />
-            {ready
-              ? 'Ready to play'
-              : onCooldown
-                ? `Next play in ${formatDuration(secondsLeft)}`
-                : formatCooldown(cooldownTime)}
-          </span>
+          badgeText && (
+            <span className={`badge ${ready ? 'ready' : ''}`}>
+              <ClockIcon size={13} />
+              {badgeText}
+            </span>
+          )
         }
       />
 
@@ -93,7 +103,7 @@ export function GameComponent({
         Pick a number between 1 and 3.{' '}
         {winReward === undefined
           ? 'Guess correctly to earn points.'
-          : `Guess correctly and earn ${winReward.toString()} points.`}
+          : `Guess correctly and earn ${pointsLabel(winReward)}.`}
       </p>
 
       <div className='gameControls'>

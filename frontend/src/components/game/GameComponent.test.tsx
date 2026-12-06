@@ -123,7 +123,23 @@ describe('GameComponent', () => {
       expect(
         screen.getByText('Pick a number between 1 and 3. Guess correctly to earn points.'),
       ).toBeInTheDocument();
-      expect(screen.getByText('Cooldown')).toBeInTheDocument();
+      // No cooldown chip until the length is known: a bare "Cooldown" badge
+      // would read as "you're on cooldown".
+      expect(screen.queryByText(/cooldown/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/ready to play/i)).not.toBeInTheDocument();
+    });
+
+    it('says "point" for a reward of one', async () => {
+      vi.mocked(playGame).mockResolvedValue(WIN);
+      const { user } = renderGame({ winReward: 1n });
+      expect(
+        screen.getByText('Pick a number between 1 and 3. Guess correctly and earn 1 point.'),
+      ).toBeInTheDocument();
+
+      await user.click(numberButton(2));
+      await user.click(playButton());
+
+      expect(await screen.findByText('You won! +1 point')).toBeInTheDocument();
     });
 
     it('shows a cooldown that is not whole hours in full', () => {

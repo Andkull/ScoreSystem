@@ -124,7 +124,7 @@ export function getErrorMessage(error: unknown, nowMs = Date.now()): string {
       return "Can't reach the chain. Check that the node is running.";
     }
     if (isOlderContract(error)) {
-      return "This app expects a newer contract version. Check the contract address.";
+      return "The contract at this address doesn't match this app. Check the contract address.";
     }
     return error.shortMessage;
   }
