@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { chainConfig } from '../../blockchain/chainConfig';
 import { HeaderComponent } from './HeaderComponent';
 
 const ACCOUNT = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
@@ -38,8 +39,9 @@ describe('HeaderComponent', () => {
     renderHeader({
       notice: { tone: 'info', text: 'Connection cancelled in your wallet.' },
     });
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'Connection cancelled in your wallet.',
+    expect(screen.getByText('Connection cancelled in your wallet.')).toHaveAttribute(
+      'role',
+      'status',
     );
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     // The button is usable again.
@@ -62,6 +64,65 @@ describe('HeaderComponent', () => {
     const { onConnect } = renderHeader();
     await userEvent.click(screen.getByRole('button', { name: 'No Wallet Found' }));
     expect(onConnect).toHaveBeenCalledOnce();
+  });
+
+  it("shows the app's network before the wallet reports one, without the green dot", () => {
+    renderHeader();
+    const pill = screen.getByText(`Network: ${chainConfig.chain.name}`);
+    expect(pill).toBeInTheDocument();
+    // The app's chain is what it reads from; the wallet hasn't confirmed it.
+    expect(pill).not.toHaveClass('ok');
+  });
+
+  it("says the network is unknown when the wallet's chain can't be read", () => {
+    renderHeader({
+      network: {
+        chainUnknown: true,
+        wrongChain: false,
+        switching: false,
+        switchNetwork: vi.fn(async () => {}),
+      },
+    });
+    const pill = screen.getByText('Network: unknown');
+    expect(pill).not.toHaveClass('ok');
+    expect(pill).not.toHaveClass('wrong');
+    expect(screen.queryByRole('region', { name: 'Wrong network' })).not.toBeInTheDocument();
+  });
+
+  it('announces the network label as status', () => {
+    renderHeader();
+    expect(screen.getByText(`Network: ${chainConfig.chain.name}`)).toHaveAttribute(
+      'role',
+      'status',
+    );
+  });
+
+  it("shows the wallet's network in text, marking a wrong one", () => {
+    const network = {
+      chainId: 1,
+      chainUnknown: false,
+      wrongChain: true,
+      switching: false,
+      switchNetwork: vi.fn(async () => {}),
+    };
+    renderHeader({ network });
+    expect(screen.getByText(/^Network:/)).toHaveTextContent('Network: Ethereum mainnet (wrong network)');
+    expect(screen.getByRole('region', { name: 'Wrong network' })).toBeInTheDocument();
+  });
+
+  it('shows no banner on the right network', () => {
+    renderHeader({
+      network: {
+        chainId: chainConfig.chainId,
+        chainUnknown: false,
+        wrongChain: false,
+        switching: false,
+        switchNetwork: vi.fn(async () => {}),
+      },
+    });
+    // Confirmed by the wallet: the green dot.
+    expect(screen.getByText(`Network: ${chainConfig.chain.name}`)).toHaveClass('ok');
+    expect(screen.queryByRole('region', { name: 'Wrong network' })).not.toBeInTheDocument();
   });
 
   it('shows the connected account', () => {
