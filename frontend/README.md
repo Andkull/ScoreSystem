@@ -10,7 +10,7 @@ npm run dev     # start the dev server at http://localhost:5173
 npm test        # run the tests once (Vitest + Testing Library)
 npm run test:watch  # re-run tests on change
 npm run lint    # ESLint
-npm run build:local # typecheck and production build for a local Anvil node, into dist/
+npm run build:local # typecheck and production build for a local Anvil node, into dist/; ends with the bundle budget check (docs/design/performance-budget.md)
 npm run build   # same, for the chain named by VITE_CHAIN_ID (required)
 npm run preview # serve the production build
 npm run sync-abi    # regenerate src/blockchain/abi.ts after `forge build` in contracts/

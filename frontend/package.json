@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
-    "build:local": "tsc -b && vite build --mode anvil",
+    "build": "tsc -b && vite build && node scripts/check-bundle.mjs",
+    "build:local": "tsc -b && vite build --mode anvil && node scripts/check-bundle.mjs",
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -15,9 +15,15 @@
     "sync-abi:check": "node scripts/sync-abi.mjs --check"
   },
   "dependencies": {
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
     "@tanstack/react-query": "^5.108.5",
+    "gsap": "^3.15.1",
+    "lenis": "^1.3.30",
+    "motion": "^15.0.1",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
+    "three": "^0.187.0",
     "viem": "^2.57.12"
   },
   "devDependencies": {
@@ -28,6 +34,7 @@
     "@types/node": "^24.13.3",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.4",
+    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.1.0",
     "eslint": "^10.9.0",
     "eslint-plugin-react-hooks": "^7.1.1",
