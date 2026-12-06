@@ -45,10 +45,22 @@ export function useStepFocusFlag(): RefObject<boolean> {
 // see whether it had focus.
 export function useHandoffSource(actionRef: RefObject<HTMLElement | null>) {
   const flagRef = useContext(StepFocusContext);
+  // This component's own cleanup raised the flag.
+  const raised = useRef(false);
   useLayoutEffect(() => {
+    // The effect running again after its cleanup means the action didn't go
+    // away (StrictMode's mount-time pass in development, with an autofocused
+    // action): take the hand-off back.
+    if (raised.current) {
+      raised.current = false;
+      flagRef.current = false;
+    }
     const action = actionRef.current;
     return () => {
-      if (action && action === document.activeElement) flagRef.current = true;
+      if (action && action === document.activeElement) {
+        flagRef.current = true;
+        raised.current = true;
+      }
     };
   }, [actionRef, flagRef]);
 }

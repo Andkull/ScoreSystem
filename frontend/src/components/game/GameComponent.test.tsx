@@ -427,6 +427,37 @@ describe('GameComponent', () => {
       expect(screen.queryByText('Ready to play')).not.toBeInTheDocument();
     });
 
+    it('says a guess waiting to be revealed is paused too', () => {
+      const hash = seedSecret(2n);
+      render(
+        <WriteGateContext value={{ blocked: true, reasonId: 'why' }}>
+          <GameComponent
+            address={ADDRESS}
+            player={committedPlayer(hash)}
+            latestBlock={COMMIT_BLOCK}
+            cooldownTime={ONE_DAY}
+            winReward={WIN_REWARD}
+            onPlayed={async () => {}}
+          />
+        </WriteGateContext>,
+      );
+      expect(screen.getByText('Paused: wrong network')).toBeInTheDocument();
+      expect(screen.queryByText('Reveal pending')).not.toBeInTheDocument();
+    });
+
+    it("doesn't say ready while a guess is on its way", async () => {
+      const tx = controlledWrite<Hex>();
+      vi.mocked(commitGuess).mockImplementation(tx.impl);
+      const { user } = renderGame({ player: player(cooldownOver) });
+      expect(screen.getByText('Ready to play')).toBeInTheDocument();
+
+      await user.click(numberButton(2));
+      await user.click(lockInButton());
+
+      expect(screen.queryByText('Ready to play')).not.toBeInTheDocument();
+      expect(document.querySelector('.boardChip')).not.toBeInTheDocument();
+    });
+
     it('lets a returning player play before the config loads', () => {
       renderGame({ player: player(cooldownOver), cooldownTime: undefined });
       expect(screen.getByText('Ready to play')).toBeInTheDocument();

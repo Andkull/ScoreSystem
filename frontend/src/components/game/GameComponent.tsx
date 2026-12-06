@@ -35,6 +35,16 @@ type GameProps = {
 
 const GUESSES = [1n, 2n, 3n];
 
+type Headline = { title: string; words: [string, string] };
+
+// The headlines that don't depend on a result or the clock.
+const STILL_HEADLINES: Record<'sending' | 'allIn' | 'late' | 'pick', Headline> = {
+  sending: { title: 'Hold tight', words: ['HOLD', 'TIGHT'] },
+  allIn: { title: 'All in', words: ['ALL', 'IN'] },
+  late: { title: 'Too late', words: ['TOO', 'LATE'] },
+  pick: { title: 'Pick one', words: ['PICK', 'ONE'] },
+};
+
 function pointsLabel(amount: bigint) {
   return `${amount.toString()} ${amount === 1n ? 'point' : 'points'}`;
 }
@@ -234,23 +244,22 @@ export function GameComponent({
           : onCooldown
             ? 'cooldown'
             : 'pick';
-  const HEADLINES: Record<typeof moment, { title: string; words: [string, string] }> = {
-    result: result?.won
-      ? { title: 'You won', words: ['YOU', 'WON'] }
-      : { title: 'No luck', words: ['NO', 'LUCK'] },
-    sending: { title: 'Hold tight', words: ['HOLD', 'TIGHT'] },
-    allIn: { title: 'All in', words: ['ALL', 'IN'] },
-    late: { title: 'Too late', words: ['TOO', 'LATE'] },
-    // The title holds still while the flaps count down.
-    cooldown: { title: 'Next play', words: clockWords(secondsLeft) },
-    pick: { title: 'Pick one', words: ['PICK', 'ONE'] },
-  };
-  const headline = HEADLINES[moment];
+  const headline: Headline =
+    moment === 'result'
+      ? result?.won
+        ? { title: 'You won', words: ['YOU', 'WON'] }
+        : { title: 'No luck', words: ['NO', 'LUCK'] }
+      : moment === 'cooldown'
+        ? // The title holds still while the flaps count down.
+          { title: 'Next play', words: clockWords(secondsLeft) }
+        : STILL_HEADLINES[moment];
 
   // Nothing to do until the cooldown ends: the last result, or just the
   // clock. No button and no tiles to press then, rather than dead ones. Never
   // while there is a guess to reveal, a warning about one, or a write in
-  // flight or unconfirmed: those keep their button, and focus on it.
+  // flight or unconfirmed: those keep their button, and focus on it. (A
+  // commit that can't be revealed here keeps disabled controls during the
+  // cooldown on purpose: its warning refers to them.)
   const resting =
     onCooldown &&
     (moment === 'cooldown' || moment === 'result') &&
@@ -261,19 +270,21 @@ export function GameComponent({
 
   // The chip opposite the board's label. Left out when the flaps already are
   // the countdown.
-  const chip: { text: string; tone?: 'ready'; clock?: true } | undefined = revealMode
-    ? { text: 'Reveal pending', clock: true }
-    : paused
-      ? { text: 'Paused: wrong network' }
-      : ready
-        ? { text: 'Ready to play', tone: 'ready', clock: true }
-        : onCooldown
-          ? moment === 'cooldown'
-            ? undefined
-            : { text: `Next play in ${formatDuration(secondsLeft)}`, clock: true }
-          : cooldownTime === undefined
-            ? undefined
-            : { text: formatCooldown(cooldownTime) ?? '', clock: true };
+  // It never says more than the controls can do: paused comes first while
+  // there is something to send, "ready" only when a number can be picked, and
+  // nothing while a write is on its way or the page is out of date (the
+  // status under the button says which).
+  let chip: { text: string; tone?: 'ready'; clock?: true } | undefined;
+  if (paused && (revealMode || ready)) chip = { text: 'Paused: wrong network' };
+  else if (moment === 'sending') chip = undefined;
+  else if (revealMode) chip = { text: 'Reveal pending', clock: true };
+  else if (canPick) chip = { text: 'Ready to play', tone: 'ready', clock: true };
+  else if (onCooldown && moment !== 'cooldown') {
+    chip = { text: `Next play in ${formatDuration(secondsLeft)}`, clock: true };
+  } else if (!registered) {
+    const length = formatCooldown(cooldownTime);
+    chip = length ? { text: length, clock: true } : undefined;
+  }
 
   // The tile lit on the still row: the guess waiting to be revealed (its
   // secret; the pick itself is cleared once locked in), or the one just

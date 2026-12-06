@@ -13,10 +13,14 @@ function Provider({ children }: { children: ReactNode }) {
   return <StepFocusContext value={flag}>{children}</StepFocusContext>;
 }
 
-function Action() {
+function Action({ autoFocus = false }: { autoFocus?: boolean }) {
   const ref = useRef<HTMLButtonElement>(null);
   useHandoffSource(ref);
-  return <button ref={ref}>Do it</button>;
+  return (
+    <button ref={ref} autoFocus={autoFocus}>
+      Do it
+    </button>
+  );
 }
 
 function Heading({ step, ready = true }: { step: string; ready?: boolean }) {
@@ -99,15 +103,27 @@ describe('step focus hand-off', () => {
     expect(heading()).not.toHaveFocus();
   });
 
-  it("works under StrictMode's double effects", () => {
+  it("still hands over under StrictMode's double effects", () => {
     const { rerender } = render(<Steps action />, { wrapper: StrictMode });
-    // Mounting twice must not count as the action going away.
-    rerender(<Steps action={false} />);
-    expect(heading()).not.toHaveFocus();
-
-    rerender(<Steps action />);
     screen.getByRole('button', { name: 'Do it' }).focus();
     rerender(<Steps action={false} />);
     expect(heading()).toHaveFocus();
+  });
+
+  it("doesn't take StrictMode's mount-time cleanup of a focused action for it going away", () => {
+    // StrictMode runs the cleanup once right after mount, while an
+    // autofocused action has focus.
+    const tree = (action: boolean) => (
+      <Provider>{action ? <Action autoFocus /> : <Heading step='next' />}</Provider>
+    );
+    const { rerender } = render(tree(true), { wrapper: StrictMode });
+    const button = screen.getByRole('button', { name: 'Do it' });
+    expect(button).toHaveFocus();
+
+    // Focus leaves the action without a key press or click, then the step
+    // changes: nothing was handed over.
+    button.blur();
+    rerender(tree(false));
+    expect(heading()).not.toHaveFocus();
   });
 });
