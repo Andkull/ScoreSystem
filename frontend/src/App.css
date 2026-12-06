@@ -509,13 +509,9 @@ button:disabled {
     border: 0;
 }
 
+/* Hints tell the user what to do next, so they need body-text contrast:
+   --muted is 5.7:1 on the card surface (--subtle is 3.0:1). */
 .txHint {
-    color: var(--subtle);
-}
-
-/* Transaction progress is the main signal there, so it needs body-text
-   contrast: --muted is 5.7:1 on the card surface (--subtle is 3.0:1). */
-.txStatus .txHint {
     color: var(--muted);
 }
 
@@ -553,6 +549,12 @@ button[aria-disabled='true'] {
     cursor: progress;
     opacity: 0.75;
     box-shadow: none;
+}
+
+/* Sending paused while a write is unconfirmed: nothing is running, so it
+   reads as unavailable (the button names the paused hint, useTransaction) */
+button[aria-disabled='true'][aria-describedby$='-paused'] {
+    cursor: not-allowed;
 }
 
 /* Focus lands here after a successful retry; it's a landmark, not a control */

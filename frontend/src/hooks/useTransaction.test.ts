@@ -145,7 +145,8 @@ describe('useTransaction', () => {
       message: 'Transaction rejected in wallet.',
     });
     expect(result.current.pending).toBe(false);
-    expect(refresh).toHaveBeenCalledOnce();
+    // Nothing was sent, so no refresh (it would keep the button busy).
+    expect(refresh).not.toHaveBeenCalled();
     // User-caused, so a warning rather than an error.
     expect(console.warn).toHaveBeenCalledExactlyOnceWith(rejection);
     expect(console.error).not.toHaveBeenCalled();
@@ -328,6 +329,29 @@ describe('useTransaction', () => {
     );
   });
 
+  it('shows a refresh failure after an unreadable (mined) write', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { result } = renderHook(() => useTransaction<string>());
+
+    await act(async () => {
+      await result.current.run(
+        async () => {
+          throw new ResultUnreadableError(HASH, 'You played, but...');
+        },
+        async () => {
+          throw new Error('RPC down');
+        },
+      );
+    });
+
+    expect(result.current.status).toEqual({
+      phase: 'unreadable',
+      hash: HASH,
+      message: 'You played, but...',
+      refreshFailed: true,
+    });
+  });
+
   it('sends once when run() is called again while a run is in flight', async () => {
     const { result } = renderHook(() => useTransaction<string>());
     const action = deferred<string>();
@@ -381,7 +405,7 @@ describe('useTransaction', () => {
     expect(result.current.status).toEqual({ phase: 'wallet' });
   });
 
-  it('reset() clears a settled outcome even while the refresh runs', async () => {
+  it('reset() keeps a confirmed outcome while its refresh runs, so a refresh failure still shows', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { result } = renderHook(() => useTransaction<string>());
     const refresh = deferred();
@@ -394,18 +418,26 @@ describe('useTransaction', () => {
     await waitFor(() => expect(onSettled).toHaveBeenCalled());
     expect(result.current.status.phase).toBe('confirmed');
 
+    // E.g. the user edits the form while the page refreshes.
     act(() => result.current.reset());
-    expect(result.current.status).toEqual({ phase: 'idle' });
+    expect(result.current.status.phase).toBe('confirmed');
     // Buttons stay disabled until the refresh lands.
     expect(result.current.pending).toBe(true);
 
-    // A failing refresh doesn't bring the dismissed outcome back.
     await act(async () => {
       refresh.reject(new Error('RPC down'));
       await run;
     });
-    expect(result.current.status).toEqual({ phase: 'idle' });
+    expect(result.current.status).toEqual({
+      phase: 'confirmed',
+      result: 'done',
+      refreshFailed: true,
+    });
     expect(result.current.pending).toBe(false);
+
+    // Once the refresh is done, reset() dismisses it.
+    act(() => result.current.reset());
+    expect(result.current.status).toEqual({ phase: 'idle' });
   });
 
   it('reset() never clears a sent transaction that is still pending', () => {
@@ -596,6 +628,30 @@ describe('useTransaction', () => {
         message: 'You played, but...',
       });
       expect(result.current.canRun).toBe(true);
+    });
+
+    it('Check again: any other error reading a mined result is unreadable, not failed', async () => {
+      const bug = new TypeError('cannot read logs');
+      const { result } = await renderUnconfirmed(() => {
+        throw bug;
+      });
+      vi.mocked(findTransactionReceipt).mockResolvedValue(minedReceipt('success'));
+
+      await act(async () => {
+        await result.current.checkAgain();
+      });
+
+      expect(result.current.status).toEqual({
+        phase: 'unreadable',
+        hash: HASH,
+        message:
+          "The transaction went through, but its result couldn't be read. Reload to see the latest data.",
+      });
+      expect(console.error).toHaveBeenCalledWith(
+        'Reading the transaction result failed',
+        HASH,
+        bug,
+      );
     });
 
     it('Check again: a double click looks the receipt up once', async () => {

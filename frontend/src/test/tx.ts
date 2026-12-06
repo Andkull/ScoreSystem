@@ -6,7 +6,7 @@ import type { OnSubmitted } from '../blockchain/contractFunctions';
 export const TX_HASH: Hash = `0x${'ab'.repeat(32)}`;
 
 // The shared lifecycle copy every card must show (see TxStatus).
-export const AWAITING_WALLET = 'Confirm the transaction in your wallet...';
+export const AWAITING_WALLET = 'Confirm the transaction in your wallet.';
 export const WAITING = 'Waiting for confirmation...';
 export const REJECTED = 'Transaction rejected in wallet.';
 

@@ -32,12 +32,13 @@ import {
 // A write can fail before it is sent (a simulated revert), so `failed` only
 // has a hash when the transaction made it on chain. `unconfirmed` (receipt
 // unavailable) and `unreadable` (mined, result unreadable) are not failures:
-// the transaction may have gone through, so they must not invite a retry.
+// the transaction may have gone through, so they never read as one.
 // `unconfirmed` blocks sending until "Check again" resolves it.
 // `confirmed` has a hash whenever the wallet reported one; without a hash it
 // always has the run's result. `result` is missing only when "Check again"
 // confirmed a write without a `fromReceipt`: cards then show default copy.
-// `refreshFailed`: confirmed, but the data refresh after it failed.
+// `refreshFailed`: mined (confirmed or unreadable), but the data refresh
+// after it failed.
 export type TxState<T> =
   | { phase: "idle" }
   | { phase: "wallet" }
@@ -47,7 +48,7 @@ export type TxState<T> =
   | { phase: "failed"; hash?: Hash; message: string }
   | { phase: "rejected"; message: string }
   | { phase: "unconfirmed"; hash: Hash; message: string; failedChecks?: number }
-  | { phase: "unreadable"; hash: Hash; message: string };
+  | { phase: "unreadable"; hash: Hash; message: string; refreshFailed?: true };
 
 // Handed to the action so it can report the hash once the wallet has sent it.
 export type TxContext = { onSubmitted: (hash: Hash) => void };
@@ -152,18 +153,17 @@ export function useTransaction<T = unknown>(key?: string) {
   const unconfirmed = write?.outcome?.phase === "unconfirmed";
 
   // Runs `onSettled` (a data refresh); its failure is logged and, after a
-  // confirmed write, shown, but never changes the outcome.
+  // mined write, shown (markRefreshFailed), but never changes the outcome.
   async function refreshAfter(
     target: string,
     onSettled: ((info: SettleInfo) => Promise<void>) | undefined,
     also: readonly Address[],
-    confirmed: boolean,
   ) {
     try {
       if (onSettled) await onSettled({ also });
     } catch (refreshError) {
       console.error("Refresh after transaction failed", refreshError);
-      if (confirmed) markRefreshFailed(target);
+      markRefreshFailed(target);
     }
   }
 
@@ -186,8 +186,9 @@ export function useTransaction<T = unknown>(key?: string) {
 
     let hash: Hash | undefined;
     let settled = false;
-    let confirmed = false;
-    let unconfirmedRun = false;
+    // Unconfirmed: nothing is known to have changed. Rejected: nothing was
+    // sent, and a refresh would keep the button busy under the rejection.
+    let skipRefresh = false;
     try {
       const result = await action({
         onSubmitted(submitted) {
@@ -198,7 +199,6 @@ export function useTransaction<T = unknown>(key?: string) {
         },
       });
       settled = true;
-      confirmed = true;
       setOutcome(
         runKey,
         hash === undefined
@@ -209,12 +209,12 @@ export function useTransaction<T = unknown>(key?: string) {
     } catch (err) {
       settled = true;
       const failure = failureState(err, hash);
-      unconfirmedRun = failure.phase === "unconfirmed";
+      skipRefresh = failure.phase === "unconfirmed" || failure.phase === "rejected";
       setOutcome(runKey, storedFailure(failure, { also, onSettled, fromReceipt }));
       return undefined;
     } finally {
       try {
-        if (!unconfirmedRun) await refreshAfter(runKey, onSettled, also, confirmed);
+        if (!skipRefresh) await refreshAfter(runKey, onSettled, also);
       } finally {
         finishWrite(runKey);
       }
@@ -236,7 +236,6 @@ export function useTransaction<T = unknown>(key?: string) {
     const kept = { also: target.also, onSettled, fromReceipt };
 
     let resolved = false;
-    let confirmed = false;
     try {
       const receipt = await findTransactionReceipt(target.hash);
       if (!receipt) {
@@ -256,9 +255,17 @@ export function useTransaction<T = unknown>(key?: string) {
         try {
           const result = fromReceipt?.(receipt);
           setOutcome(checkKey, { phase: "confirmed", hash: target.hash, result });
-          confirmed = true;
         } catch (err) {
-          setOutcome(checkKey, storedFailure(failureState(err, target.hash), kept));
+          // It mined: whatever went wrong reading it, it isn't a failed write.
+          let unreadable = err;
+          if (!(err instanceof ResultUnreadableError)) {
+            console.error("Reading the transaction result failed", target.hash, err);
+            unreadable = new ResultUnreadableError(
+              target.hash,
+              "The transaction went through, but its result couldn't be read. Reload to see the latest data.",
+            );
+          }
+          setOutcome(checkKey, storedFailure(failureState(unreadable, target.hash), kept));
         }
       }
     } catch (err) {
@@ -268,7 +275,7 @@ export function useTransaction<T = unknown>(key?: string) {
       try {
         if (resolved) {
           setLock(checkKey, "refreshing");
-          await refreshAfter(checkKey, onSettled, target.also, confirmed);
+          await refreshAfter(checkKey, onSettled, target.also);
         }
       } finally {
         finishWrite(checkKey);

@@ -318,8 +318,8 @@ describe('GameComponent', () => {
       expect(numberButton(3)).toHaveAttribute('aria-pressed', 'true');
       expect(playButton()).toBeEnabled();
       expect(playButton()).toHaveTextContent('Play Game');
-      // Data is refreshed even after a failure.
-      expect(onPlayed).toHaveBeenCalledOnce();
+      // Nothing was sent, so nothing to refresh.
+      expect(onPlayed).not.toHaveBeenCalled();
       // A user choice: logged as a warning, and nothing else is hidden.
       expect(console.warn).toHaveBeenCalledExactlyOnceWith(rejection);
       expect(console.error).not.toHaveBeenCalled();

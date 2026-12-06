@@ -68,9 +68,11 @@ function isLocalKey(key: string): boolean {
   return key.startsWith(LOCAL_KEY_PREFIX);
 }
 
-// Outcomes a later card must still show, because the write may have gone
-// through: sending the same thing again could double it. Kept until the user
-// dismisses them (or, for unconfirmed, until Check again resolves it).
+// Outcomes a later card must still show, because the write went (or may have
+// gone) through on chain: after a remount the user still sees what happened
+// to it. Only unconfirmed also blocks sending (startWrite); the others are
+// final, so a new send just replaces them. Kept until dismissed or replaced
+// (unconfirmed: until Check again resolves it).
 function mustKeep(outcome: StoredOutcome | undefined): boolean {
   if (!outcome) return false;
   return (
@@ -178,10 +180,11 @@ export function setLock(key: string, lock: Exclude<WriteLock, "idle">): void {
   update(key, (w) => (w.lock === "idle" ? w : { ...w, lock }));
 }
 
-// Notes a refresh failure on a confirmed outcome, if it is still shown.
+// Notes a refresh failure on a mined outcome (confirmed or unreadable), if it
+// is still shown.
 export function markRefreshFailed(key: string): void {
   update(key, (w) =>
-    w.outcome?.phase === "confirmed"
+    w.outcome?.phase === "confirmed" || w.outcome?.phase === "unreadable"
       ? { ...w, outcome: { ...w.outcome, refreshFailed: true } }
       : w,
   );
@@ -207,10 +210,12 @@ export function finishWrite(key: string): void {
 }
 
 // Dismisses a settled outcome (the user moved on). Never an unconfirmed
-// write: it may still land, so sending must stay blocked.
+// write: it may still land, so sending must stay blocked. Not while its
+// refresh runs either: a refresh failure must still be shown on it.
 export function dismissOutcome(key: string): void {
-  const outcome = writes.get(key)?.outcome;
-  if (!outcome || outcome.phase === "unconfirmed") return;
+  const write = writes.get(key);
+  const outcome = write?.outcome;
+  if (!write || !outcome || write.lock !== "idle" || outcome.phase === "unconfirmed") return;
   if (outcome.phase === "wallet" || outcome.phase === "pending") return;
   update(key, ({ lock }) => ({ lock }));
 }

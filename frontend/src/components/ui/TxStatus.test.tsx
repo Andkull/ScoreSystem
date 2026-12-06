@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import type { Hash } from 'viem';
 import { describe, expect, it, vi } from 'vitest';
 import type { TxState } from '../../hooks/useTransaction';
-import { TxStatus } from './TxStatus';
+import { FOCUS_WINDOW_MS, TxStatus } from './TxStatus';
 
 const HASH: Hash = `0x1234${'0'.repeat(56)}abcd`;
 
@@ -43,7 +43,7 @@ describe('TxStatus', () => {
 
   it('asks to confirm in the wallet, politely', () => {
     const { polite, assertive } = renderStatus({ phase: 'wallet' });
-    expect(polite).toHaveTextContent('Confirm the transaction in your wallet...');
+    expect(polite).toHaveTextContent('Confirm the transaction in your wallet.');
     expect(assertive).toBeEmptyDOMElement();
   });
 
@@ -138,6 +138,18 @@ describe('TxStatus', () => {
     expect(assertive).toBeEmptyDOMElement();
   });
 
+  it("warns on an unreadable result when the page couldn't refresh either", () => {
+    const { polite } = renderStatus({
+      phase: 'unreadable',
+      hash: HASH,
+      message: "You played, but the result couldn't be read. Check your score.",
+      refreshFailed: true,
+    });
+    expect(polite).toHaveTextContent(
+      "The page couldn't refresh either. Reload to see the latest data.",
+    );
+  });
+
   it('keeps the same live region nodes through a whole lifecycle', () => {
     const { container, rerender } = render(
       <TxStatus state={{ phase: 'idle' }} />,
@@ -229,13 +241,46 @@ describe('TxStatus', () => {
       expect(input).toHaveFocus();
     });
 
-    it('says what to do when it is still not confirmed', () => {
+    it('says what to do when it is still not confirmed, including the way out', () => {
       render(
         <TxStatus state={{ ...UNCONFIRMED, failedChecks: 1 }} onCheckAgain={vi.fn()} />,
       );
       expect(screen.getByRole('status')).toHaveTextContent(
-        "Still not confirmed. Check your wallet, then Check again.",
+        'Still not confirmed. Check your wallet, then Check again. If your wallet shows it was cancelled or dropped, reload the page to send again.',
       );
+    });
+
+    it("doesn't pull focus later, after the user moved away from the outcome", () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        const { container, rerender } = render(
+          <>
+            <input aria-label='Amount' />
+            <TxStatus state={UNCONFIRMED} onCheckAgain={vi.fn()} />
+          </>,
+        );
+        const input = screen.getByLabelText('Amount');
+        input.focus();
+        // A new element each time, so React really renders again.
+        const settled = () => (
+          <>
+            <input aria-label='Amount' />
+            <TxStatus state={{ phase: 'failed', hash: HASH, message: REVERTED }} />
+          </>
+        );
+        rerender(settled());
+        expect(input).toHaveFocus();
+
+        // Later the user clicks blank page space; then an unrelated render
+        // (e.g. a countdown tick) happens.
+        vi.advanceTimersByTime(FOCUS_WINDOW_MS + 1);
+        input.blur();
+        rerender(settled());
+        expect(container.querySelector('.txStatus')).not.toHaveFocus();
+        expect(document.body).toHaveFocus();
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('re-announces each failed check with a fresh line', () => {
