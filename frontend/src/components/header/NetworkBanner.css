@@ -26,13 +26,9 @@
 .networkBanner p {
     margin-top: var(--space-0-5);
     color: var(--color-ink);
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     line-height: var(--leading-snug);
     max-width: var(--width-copy);
-}
-
-.networkBanner .networkSwitch {
-    margin-top: 0;
 }
 
 .networkBannerNotice {

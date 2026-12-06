@@ -59,11 +59,13 @@
 
 .numberButtons button:disabled {
     background: var(--color-sunken);
-    color: var(--color-ink-subtle);
+    color: var(--color-ink-muted);
 }
 
+/* A tile that can't be pressed is still a flap: the split stays, drawn in
+   the line colour. That includes the picked tile while its guess is sent. */
 .numberButtons button:disabled::after {
-    display: none;
+    border-top-color: var(--color-line-strong);
 }
 
 /* After :disabled on purpose: the picked tile stays orange while the guess
@@ -85,7 +87,6 @@
 }
 
 .gameControls .playButton {
-    margin-top: 0;
     min-width: var(--width-button);
 }
 
@@ -97,7 +98,7 @@
     padding: var(--space-3-5) var(--space-4);
     border: var(--line-thin) solid;
     border-radius: var(--radius-md);
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     line-height: var(--leading-snug);
 }
 

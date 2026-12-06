@@ -5,4 +5,9 @@
         animation-duration: 0.01ms !important;
         transition-duration: 0.01ms !important;
     }
+
+    /* An endless animation cut to 0.01ms flickers: hold the ring still. */
+    .spinner {
+        animation: none;
+    }
 }

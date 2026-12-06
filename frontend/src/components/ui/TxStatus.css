@@ -28,5 +28,8 @@
 
 .txSuccess {
     margin-top: var(--space-3-5);
-    font-size: var(--text-sm);
+}
+
+.txStatus .secondaryButton {
+    margin-top: var(--space-5);
 }

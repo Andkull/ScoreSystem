@@ -73,11 +73,6 @@
         color var(--duration-fast) var(--ease-out);
 }
 
-.primaryButton,
-.secondaryButton {
-    margin-top: var(--space-5);
-}
-
 .primaryButton {
     border: none;
     background: var(--color-brand);
@@ -139,12 +134,21 @@ button:disabled {
 
 /* ---------- Messages ---------- */
 
+/* Running copy in the body face never goes under --text-md: the face is
+   condensed, and smaller it stops being readable. */
 .txHint,
 .txError,
 .txWarning {
     margin-top: var(--space-3-5);
-    font-size: var(--text-sm);
+    font-size: var(--text-md);
     line-height: var(--leading-body);
+}
+
+/* Machine text inside a message: a host, a hash. */
+.txHint code,
+.txError code,
+.txWarning code {
+    font-size: var(--text-sm);
 }
 
 .txWarning {
@@ -177,6 +181,7 @@ button:disabled {
 
 .fieldOk {
     color: var(--color-success);
+    font-size: var(--text-md);
 }
 
 /* Busy but still focusable (Retry, Check again, a card's send button while
@@ -239,7 +244,12 @@ button[aria-disabled='true'][aria-describedby~='wrong-network-hint'] {
 
 .formCard .fieldMessage {
     margin-top: var(--space-2);
-    font-size: var(--text-xs);
+}
+
+/* The space above a button belongs to the place it sits in, not to the
+   button: here, the form. */
+.formCard > .primaryButton {
+    margin-top: var(--space-5);
 }
 
 @media (max-width: 520px) {
