@@ -223,8 +223,8 @@ contract ScoreSystemTest is Test {
 
     function test_RevertIfTshirtAlreadyClaimed() public {
         // Exactly 50 points: after the first buy the score is 0, so both checks
-        // apply and the claimed check must win (the old order reverted with
-        // InsufficientPoints(0, 50) here).
+        // apply and the claimed check must win (checking points first would
+        // revert with InsufficientPoints(0, 50) here).
         _registerWithPoints(user1, 50);
         vm.prank(user1);
         game.buyTshirt();

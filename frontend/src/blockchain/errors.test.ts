@@ -215,6 +215,23 @@ describe('getErrorMessage', () => {
     const error = vi.spyOn(console, 'error');
     getErrorMessage(revertWithData('0xdeadbeef'));
     getErrorMessage(new Error(''));
+    getErrorMessage(
+      revertWithCustom('ZeroAmount', []),
+    );
+    // A known error with missing args: the path that used to warn.
+    getErrorMessage(
+      revertWithData(
+        encodeErrorResult({
+          abi: scoreSystemAbi,
+          errorName: 'CooldownActive',
+          args: [NOW_S],
+        }),
+        (revert) => {
+          Object.assign(revert, { data: { ...revert.data, args: [] } });
+        },
+      ),
+      NOW_MS,
+    );
     expect(warn).not.toHaveBeenCalled();
     expect(error).not.toHaveBeenCalled();
   });

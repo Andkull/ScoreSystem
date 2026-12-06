@@ -79,7 +79,8 @@ function revertMessage(
   // A plain `revert("...")` string, e.g. from a contract built before v2.
   if (revert.reason) return revert.reason;
   // A selector the ABI doesn't know (a stale abi.ts is the usual cause):
-  // viem's message would show it as hex. The caller logs the original error.
+  // viem's message would show it as hex. useTransaction logs the original
+  // error; the read path (usePlayerData) doesn't yet, see #14.
   if (revert.signature) return UNKNOWN_REVERT;
   return undefined;
 }
