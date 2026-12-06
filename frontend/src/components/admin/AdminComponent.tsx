@@ -10,10 +10,14 @@ import { ShieldIcon } from '../ui/Icons';
 
 type AdminProps = {
   onGiven: () => Promise<void>;
+  // The contract's MAX_ADMIN_GRANT. The panel only renders once the config
+  // (which includes the owner) has loaded, so this is always known; the
+  // contract enforces it regardless.
+  maxGrant: bigint;
 };
 
 // Only rendered for the contract admin; the contract enforces it regardless.
-export function AdminComponent({ onGiven }: AdminProps) {
+export function AdminComponent({ onGiven, maxGrant }: AdminProps) {
   const [memberInput, setMemberInput] = useState('');
   const [amountInput, setAmountInput] = useState('');
   const [given, setGiven] = useState<{ to: Address; amount: bigint }>();
@@ -25,26 +29,33 @@ export function AdminComponent({ onGiven }: AdminProps) {
     error: memberError,
   } = useMemberLookup(memberInput);
 
-  const amount = parsePoints(amountInput);
+  const parsed = parsePoints(amountInput);
+  const overLimit = parsed !== undefined && parsed > maxGrant;
+  // The amount that may be sent: parsed and within the cap.
+  const validAmount = overLimit ? undefined : parsed;
   const amountError =
-    amountInput.trim() && amount === undefined
+    amountInput.trim() && parsed === undefined
       ? 'Enter a whole number of points greater than 0.'
-      : undefined;
+      : overLimit
+        ? `You can award at most ${maxGrant} points at a time.`
+        : undefined;
 
-  const canGive = member !== undefined && amount !== undefined && !giveTx.pending;
+  const canGive =
+    member !== undefined && validAmount !== undefined && !giveTx.pending;
+  const memberOk = member !== undefined && memberData !== undefined;
 
   async function handleGive(event: FormEvent) {
     event.preventDefault();
-    if (!canGive || !member || amount === undefined) return;
+    if (!canGive || !member || validAmount === undefined) return;
 
     setGiven(undefined);
     const receipt = await giveTx.run(
-      () => adminGivePoints(member, amount),
+      () => adminGivePoints(member, validAmount),
       // Refreshes every player on screen, including the member looked up here.
       onGiven,
     );
     if (receipt) {
-      setGiven({ to: member, amount });
+      setGiven({ to: member, amount: validAmount });
       // Keep the member selected so their updated balance shows.
       setAmountInput('');
     }
@@ -60,8 +71,8 @@ export function AdminComponent({ onGiven }: AdminProps) {
       />
 
       <p className='description'>
-        Award points to any registered member. Only you, the contract admin,
-        can see this panel.
+        Award points to any registered member, up to {maxGrant.toString()}{' '}
+        points at a time. Only you, the contract admin, can see this panel.
       </p>
 
       <div className='adminFields'>
@@ -73,15 +84,27 @@ export function AdminComponent({ onGiven }: AdminProps) {
             placeholder='0x...'
             autoComplete='off'
             spellCheck={false}
+            aria-invalid={memberError ? true : undefined}
+            aria-describedby={
+              memberError
+                ? 'adminMember-error'
+                : memberOk
+                  ? 'adminMember-ok'
+                  : undefined
+            }
             value={memberInput}
             onChange={(e) => {
               setMemberInput(e.target.value);
               setGiven(undefined);
             }}
           />
-          {memberError && <p className='txError fieldMessage'>{memberError}</p>}
-          {member && memberData && (
-            <p className='fieldOk fieldMessage'>
+          {memberError && (
+            <p id='adminMember-error' className='txError fieldMessage'>
+              {memberError}
+            </p>
+          )}
+          {memberOk && (
+            <p id='adminMember-ok' className='fieldOk fieldMessage'>
               Registered member, {memberData.score.toString()} points
             </p>
           )}
@@ -93,15 +116,22 @@ export function AdminComponent({ onGiven }: AdminProps) {
             id='adminAmount'
             type='number'
             min='1'
+            max={maxGrant.toString()}
             step='1'
             placeholder='Amount of points'
+            aria-invalid={amountError ? true : undefined}
+            aria-describedby={amountError ? 'adminAmount-error' : undefined}
             value={amountInput}
             onChange={(e) => {
               setAmountInput(e.target.value);
               setGiven(undefined);
             }}
           />
-          {amountError && <p className='txError fieldMessage'>{amountError}</p>}
+          {amountError && (
+            <p id='adminAmount-error' className='txError fieldMessage'>
+              {amountError}
+            </p>
+          )}
         </div>
       </div>
 

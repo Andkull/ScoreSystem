@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.28;
 
-contract ScoreSystem {
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
+
+contract ScoreSystem is Ownable2Step {
     struct Player {
         uint256 score;
         bool registered;
@@ -9,8 +12,12 @@ contract ScoreSystem {
         uint256 lastPlayed;
     }
 
-    address public admin;
     uint256 public constant TSHIRT_COST = 50;
+    /// @notice The most points the owner can grant in one `adminGivePoints` call (one T-shirt's worth).
+    /// @dev A guard against typos and against a grant so large that later `+=` overflows; it does not
+    /// limit the owner's total issuance (repeat calls are allowed). A stolen owner key is covered by
+    /// Ownable2Step and key handling, not by this cap.
+    uint256 public constant MAX_ADMIN_GRANT = TSHIRT_COST;
     uint256 public constant COOLDOWN_TIME = 1 days;
 
     mapping(address => Player) private players;
@@ -21,8 +28,6 @@ contract ScoreSystem {
     event TshirtWon(address indexed member);
     event PointsDistributed(address indexed to, uint256 amount);
 
-    /// @notice The caller is not the admin.
-    error NotAdmin();
     /// @notice The caller has not registered.
     error NotRegistered();
     /// @notice The caller is already registered.
@@ -41,15 +46,12 @@ contract ScoreSystem {
     error ZeroAmount();
     /// @notice The caller tried to transfer points to themselves.
     error SelfTransfer();
+    /// @notice The grant `amount` is above the per-call cap `max` (MAX_ADMIN_GRANT).
+    error GrantTooLarge(uint256 amount, uint256 max);
+    /// @notice Renouncing ownership is disabled: the game must always have an owner.
+    error RenounceDisabled();
 
-    constructor() {
-        admin = msg.sender;
-    }
-
-    modifier onlyAdmin() {
-        if (msg.sender != admin) revert NotAdmin();
-        _;
-    }
+    constructor() Ownable(msg.sender) {}
 
     modifier onlyMember() {
         if (!players[msg.sender].registered) revert NotRegistered();
@@ -111,11 +113,18 @@ contract ScoreSystem {
         emit TshirtWon(msg.sender);
     }
 
-    function adminGivePoints(address to, uint256 amount) external onlyAdmin {
+    function adminGivePoints(address to, uint256 amount) external onlyOwner {
         if (amount == 0) revert ZeroAmount();
+        if (amount > MAX_ADMIN_GRANT) revert GrantTooLarge(amount, MAX_ADMIN_GRANT);
         if (!players[to].registered) revert ReceiverNotMember(to);
         players[to].score += amount;
         emit PointsDistributed(to, amount);
+    }
+
+    /// @notice Always reverts with `RenounceDisabled` for the owner (non-owners get `OwnableUnauthorizedAccount`).
+    /// @dev Hand control over with `transferOwnership` + `acceptOwnership` instead.
+    function renounceOwnership() public view override onlyOwner {
+        revert RenounceDisabled();
     }
 
     function getPlayerData(address user) external view returns (uint256, bool, bool, uint256) {

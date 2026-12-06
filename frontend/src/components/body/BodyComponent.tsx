@@ -33,7 +33,7 @@ export function BodyComponent({ address }: BodyProps) {
   const registered = player?.registered ?? false;
   const tshirtClaimed = player?.wonTshirt ?? false;
   const isAdmin = Boolean(
-    address && config && isAddressEqual(address, config.admin),
+    address && config && isAddressEqual(address, config.owner),
   );
 
   const status = !address
@@ -148,7 +148,9 @@ export function BodyComponent({ address }: BodyProps) {
           onPurchased={refresh}
         />
 
-        {isAdmin && <AdminComponent onGiven={refresh} />}
+        {isAdmin && config && (
+          <AdminComponent onGiven={refresh} maxGrant={config.maxAdminGrant} />
+        )}
       </section>
     </main>
   );

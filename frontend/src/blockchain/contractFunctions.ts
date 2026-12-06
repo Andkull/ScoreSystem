@@ -17,11 +17,14 @@ export type PlayerData = {
   lastPlayed: bigint;
 };
 
-// Values fixed at deploy, read once so the UI never drifts from the contract.
+// Read once so the UI never drifts from the contract. The constants are fixed
+// at deploy; `owner` can change through a two-step transfer, which takes a
+// page reload to show (no transfer UI yet).
 export type GameConfig = {
-  admin: Address;
+  owner: Address;
   cooldownTime: bigint;
   tshirtCost: bigint;
+  maxAdminGrant: bigint;
 };
 
 export type GameResult = {
@@ -31,12 +34,13 @@ export type GameResult = {
 };
 
 export async function getGameConfig(): Promise<GameConfig> {
-  const [admin, cooldownTime, tshirtCost] = await Promise.all([
-    publicClient.readContract({ ...scoreSystem, functionName: "admin" }),
+  const [owner, cooldownTime, tshirtCost, maxAdminGrant] = await Promise.all([
+    publicClient.readContract({ ...scoreSystem, functionName: "owner" }),
     publicClient.readContract({ ...scoreSystem, functionName: "COOLDOWN_TIME" }),
     publicClient.readContract({ ...scoreSystem, functionName: "TSHIRT_COST" }),
+    publicClient.readContract({ ...scoreSystem, functionName: "MAX_ADMIN_GRANT" }),
   ]);
-  return { admin, cooldownTime, tshirtCost };
+  return { owner, cooldownTime, tshirtCost, maxAdminGrant };
 }
 
 export async function getPlayerData(user: Address): Promise<PlayerData> {

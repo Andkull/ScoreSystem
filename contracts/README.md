@@ -8,7 +8,7 @@ A decentralized guessing game built with Solidity and the [Foundry](https://book
 - **Daily Guessing Game:** Players guess a number between 1 and 3. A correct guess rewards the player with 10 points. Includes a strict 24-hour cooldown preventing spam.
 - **Point Economy:** Players can securely transfer their earned points to other registered members.
 - **Rewards Store:** Players who accumulate 50 points can redeem them for a virtual T-Shirt.
-- **Admin Controls:** The contract deployer retains administrative rights to distribute points manually.
+- **Admin Controls:** The deployer becomes the owner (OpenZeppelin `Ownable2Step`) and can grant up to `MAX_ADMIN_GRANT` (50) points per call. Ownership is handed over in two steps (`transferOwnership`, then `acceptOwnership`) and can't be renounced.
 
 > **Note on Randomness:** For simplicity and local demonstration purposes, this project uses `block.timestamp` alongside `msg.sender` to generate pseudo-random numbers. In a mainnet production environment, a verifiable randomness oracle (such as Chainlink VRF) would be implemented to prevent validator manipulation.
 
@@ -49,13 +49,33 @@ To interact with the contract locally, you can start Foundry's local Ethereum no
 ```shell
 anvil
 ```
-Once Anvil is running, deploy the contract with the included script. Anvil's accounts are unlocked, so no private key is needed; the sender becomes the contract admin:
+Once Anvil is running, deploy the contract with the included script. Anvil's accounts are unlocked, so no private key is needed; the sender becomes the contract owner:
 ```shell
 forge script script/Deploy.s.sol --rpc-url http://127.0.0.1:8545 --broadcast --unlocked --sender 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
 ```
 On a fresh Anvil node this deploys to `0x5FbDB2315678afecb367f032d93F642f64180aa3`, the address the frontend uses by default. Restarting Anvil wipes the chain, so redeploy after every restart.
 
 The script never holds keys: pass the sender on the command line (`--unlocked --sender` on Anvil, `--account <keystore>` elsewhere).
+
+### Handing over ownership
+
+The owner (the admin in the UI) can't renounce, only hand over, in two steps. Until the new address accepts, the current owner keeps full control and can replace the nominee, or cancel by nominating `address(0)`. On Anvil, moving ownership from account #0 to account #1:
+
+```shell
+GAME=0x5FbDB2315678afecb367f032d93F642f64180aa3
+cast send $GAME "transferOwnership(address)" 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 --unlocked --from 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
+cast call $GAME "pendingOwner()(address)"   # must print the address you meant to nominate
+cast send $GAME "acceptOwnership()" --unlocked --from 0x70997970C51812dc3A010C7d01b50e0d17dc79C8
+cast call $GAME "owner()(address)"
+```
+
+Before the nominee accepts, check that `pendingOwner()` prints exactly the address you meant to nominate. If it doesn't, nominate again or cancel: an address nobody controls can never accept, so the transfer just stays pending until you replace it. After accepting, `owner()` should print the new address. The new owner sees the admin panel after reloading the app.
+
+Elsewhere, use `--account <keystore>` instead of `--unlocked --from`. **On any deployment other than a local Anvil node, the owner must be a hardware wallet or a multisig**, never a hot deployer key: the owner can mint points without limit (see below), so the key's custody is the real control.
+
+`renounceOwnership` is declared `view` because it always reverts. ABI-driven tools may list it as a read, but `cast send` and wallets still send a transaction, which reverts with `RenounceDisabled`.
+
+`MAX_ADMIN_GRANT` (50) caps a single grant to catch typos; it doesn't limit the owner's total issuance, since grants can be repeated. A per-period limit was skipped for the local-only v2; revisit it before any public deployment.
 
 ### Deployment file
 

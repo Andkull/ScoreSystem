@@ -72,7 +72,10 @@ afterEach(() => {
 
 describe('getErrorMessage: ScoreSystem custom errors', () => {
   it.each([
-    ['NotAdmin', [], 'Only the admin can do this.'],
+    ['OwnableUnauthorizedAccount', [MEMBER], 'Only the admin can do this.'],
+    ['OwnableInvalidOwner', [MEMBER], "That address can't become the admin."],
+    ['GrantTooLarge', [51n, 50n], 'You can award at most 50 points at a time.'],
+    ['RenounceDisabled', [], "Admin rights can't be given up, only handed over."],
     ['NotRegistered', [], 'Register in your profile first.'],
     ['AlreadyRegistered', [], "You're already registered."],
     ['InvalidGuess', [4n], 'Pick a number between 1 and 3.'],
@@ -145,7 +148,7 @@ describe('getErrorMessage: ScoreSystem custom errors', () => {
       .map((item) => item.name);
     // Deliberately pinned: adding a contract error should be a conscious
     // change here too, not only a new entry in the message table.
-    expect(names).toHaveLength(10);
+    expect(names).toHaveLength(13);
     for (const name of names) {
       const item = scoreSystemAbi.find(
         (entry) => entry.type === 'error' && entry.name === name,

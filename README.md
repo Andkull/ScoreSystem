@@ -11,7 +11,7 @@ An on-chain daily guessing game. Players register, guess a number once every 24 
 - **Daily game** – guess a number from 1 to 3; a correct guess earns 10 points. A live countdown shows when you can play again.
 - **Point transfers** – send points to any registered member, with the address, membership and balance checked as you type.
 - **Rewards** – a progress bar tracks your way to 50 points, then redeem them for a T-shirt (one per player).
-- **Admin panel** – shown only to the contract admin, for awarding points to members.
+- **Admin panel** – shown only to the contract admin, for awarding members up to 50 points at a time.
 - **Readable errors** – the contract reverts with custom errors, which the UI turns into plain messages ("You can play again in 3h 12m", "You need 50 points but have 40"), along with wallet rejections and wrong-network errors.
 
 ## Tech stack
@@ -56,7 +56,7 @@ docs/                      README assets
    forge script script/Deploy.s.sol --rpc-url http://127.0.0.1:8545 --broadcast --unlocked --sender 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
    ```
 
-   On a fresh Anvil node this deploys to `0x5FbDB2315678afecb367f032d93F642f64180aa3`, the address the frontend uses by default. The sender (Anvil account #0) becomes the admin. The script also writes the address and deploy block to `contracts/deployments/31337.json` (see [contracts/README.md](contracts/README.md#deployment-file)).
+   On a fresh Anvil node this deploys to `0x5FbDB2315678afecb367f032d93F642f64180aa3`, the address the frontend uses by default. The sender (Anvil account #0) becomes the owner (admin). The script also writes the address and deploy block to `contracts/deployments/31337.json` (see [contracts/README.md](contracts/README.md#deployment-file)).
 
 3. **Start the frontend:**
 
@@ -92,7 +92,7 @@ From the repository root:
 - **Writes** follow one flow in `src/blockchain/contractFunctions.ts`: simulate the call first so a revert comes back with the contract's reason before the wallet prompts, send it through the wallet, wait for the receipt, then refresh the player's data. Buttons stay in a pending state until that refresh lands, so they never re-enable against stale data.
 - **Game results** are read from the `GamePlayed` event in the transaction receipt.
 - **`playGame` uses a fixed gas limit.** The outcome depends on the block timestamp, so gas estimation can run the cheaper losing path while the mined transaction takes the more expensive winning one and runs out of gas.
-- **The admin panel** is shown when the connected account matches `admin()`. The contract enforces `onlyAdmin` regardless.
+- **The admin panel** is shown when the connected account matches `owner()`. The contract enforces `onlyOwner` regardless, and caps each grant at `MAX_ADMIN_GRANT` (50). Ownership moves in two steps (`transferOwnership`, then `acceptOwnership` by the new owner) and can't be renounced; the new owner sees the panel after a page reload.
 
 ## Limitations
 

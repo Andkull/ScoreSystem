@@ -1,0 +1,123 @@
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { adminGivePoints } from '../../blockchain/contractFunctions';
+import { useMemberLookup } from '../../hooks/useMemberLookup';
+import { AdminComponent } from './AdminComponent';
+
+vi.mock('../../blockchain/contractFunctions', () => ({
+  adminGivePoints: vi.fn(),
+}));
+vi.mock('../../hooks/useMemberLookup', () => ({
+  useMemberLookup: vi.fn(),
+}));
+
+const MEMBER = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC';
+
+function renderAdmin(maxGrant: bigint) {
+  const onGiven = vi.fn(async () => {});
+  render(<AdminComponent onGiven={onGiven} maxGrant={maxGrant} />);
+  return { onGiven, user: userEvent.setup() };
+}
+
+const amountInput = () => screen.getByLabelText('Amount');
+const giveButton = () => screen.getByRole('button', { name: 'Give Points' });
+
+describe('AdminComponent', () => {
+  beforeEach(() => {
+    vi.mocked(useMemberLookup).mockReturnValue({
+      member: MEMBER,
+      data: { score: 0n, registered: true, wonTshirt: false, lastPlayed: 0n },
+      error: undefined,
+    });
+    vi.mocked(adminGivePoints).mockResolvedValue({} as never);
+  });
+
+  it('tells the admin the per-award limit up front', () => {
+    renderAdmin(50n);
+    expect(screen.getByText(/up to 50 points at a time/i)).toBeInTheDocument();
+    expect(amountInput()).toHaveAttribute('max', '50');
+  });
+
+  it('blocks an amount above the limit before it reaches the wallet', async () => {
+    const { user } = renderAdmin(50n);
+
+    await user.type(amountInput(), '51');
+
+    // The error is tied to the field, so a screen reader user hears why the
+    // button is disabled when they reach the field. It is not a live region:
+    // it changes on every keystroke and would interrupt typing.
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(amountInput()).toHaveAttribute('aria-invalid', 'true');
+    expect(amountInput()).toHaveAccessibleDescription(
+      'You can award at most 50 points at a time.',
+    );
+    expect(giveButton()).toBeDisabled();
+    expect(adminGivePoints).not.toHaveBeenCalled();
+  });
+
+  it('clears the error and re-enables the button once the amount is fixed', async () => {
+    const { user } = renderAdmin(50n);
+
+    await user.type(amountInput(), '51');
+    expect(giveButton()).toBeDisabled();
+    await user.clear(amountInput());
+    await user.type(amountInput(), '50');
+
+    expect(
+      screen.queryByText('You can award at most 50 points at a time.'),
+    ).not.toBeInTheDocument();
+    expect(amountInput()).not.toHaveAttribute('aria-invalid', 'true');
+    expect(amountInput()).not.toHaveAttribute('aria-describedby');
+    expect(giveButton()).toBeEnabled();
+  });
+
+  it('still asks for a whole number when the amount is 0', async () => {
+    const { user } = renderAdmin(50n);
+
+    await user.type(amountInput(), '0');
+
+    expect(amountInput()).toHaveAccessibleDescription(
+      'Enter a whole number of points greater than 0.',
+    );
+    expect(giveButton()).toBeDisabled();
+  });
+
+  it('ties the member error to the address field', () => {
+    vi.mocked(useMemberLookup).mockReturnValue({
+      member: undefined,
+      data: undefined,
+      error: "This address isn't a registered member.",
+    });
+    renderAdmin(50n);
+
+    const memberInput = screen.getByLabelText('Member address');
+    expect(memberInput).toHaveAttribute('aria-invalid', 'true');
+    expect(memberInput).toHaveAccessibleDescription(
+      "This address isn't a registered member.",
+    );
+    // Not a live region: the lookup error changes as the address is typed.
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('tells a screen reader user when the address is a registered member', () => {
+    renderAdmin(50n);
+    expect(screen.getByLabelText('Member address')).toHaveAccessibleDescription(
+      'Registered member, 0 points',
+    );
+  });
+
+  it('sends an award of exactly the limit', async () => {
+    const { user, onGiven } = renderAdmin(50n);
+
+    await user.type(amountInput(), '50');
+    expect(giveButton()).toBeEnabled();
+    await user.click(giveButton());
+
+    expect(adminGivePoints).toHaveBeenCalledExactlyOnceWith(MEMBER, 50n);
+    expect(onGiven).toHaveBeenCalledOnce();
+    expect(
+      await screen.findByText(/Gave 50 points to/),
+    ).toBeInTheDocument();
+  });
+});
