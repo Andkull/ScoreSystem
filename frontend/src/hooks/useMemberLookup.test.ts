@@ -5,6 +5,7 @@ import type { PlayerData } from '../blockchain/contractFunctions';
 import { getPlayerData } from '../blockchain/contractFunctions';
 import { createQueryWrapper } from '../test/queryWrapper';
 import { useMemberLookup } from './useMemberLookup';
+import { playerData } from '../test/fixtures';
 
 // Chain reads go through TanStack Query; each test gets a fresh cache.
 const wrapper = () => ({ wrapper: createQueryWrapper().wrapper });
@@ -17,7 +18,7 @@ const SELF = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
 const MEMBER = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC';
 
 function player(registered: boolean): PlayerData {
-  return { score: 10n, registered, wonTshirt: false, lastPlayed: 0n, nextPlayAt: 0n };
+  return playerData({ score: 10n, registered });
 }
 
 describe('useMemberLookup', () => {

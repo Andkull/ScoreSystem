@@ -1,6 +1,9 @@
 import {
+  AbiDecodingDataSizeTooSmallError,
+  AbiDecodingZeroDataError,
   BaseError,
   ContractFunctionRevertedError,
+  ContractFunctionZeroDataError,
   HttpRequestError,
   ResourceUnavailableRpcError,
   TimeoutError,
@@ -116,6 +119,9 @@ export function getErrorMessage(error: unknown, nowMs = Date.now()): string {
     if (isChainUnreachable(error)) {
       return "Can't reach the chain. Check that the node is running.";
     }
+    if (isOlderContract(error)) {
+      return "This app expects a newer contract version. Check the contract address.";
+    }
     return error.shortMessage;
   }
   // Only the app's own copy: any other Error's text (a bug, a library's
@@ -124,6 +130,24 @@ export function getErrorMessage(error: unknown, nowMs = Date.now()): string {
     return error.message;
   }
   return "Something went wrong.";
+}
+
+// The deployed contract doesn't match abi.ts: a function it lacks returns no
+// data, and an older return shape is too short to decode. Usually the env
+// still points at a deployment from before a breaking change (e.g. #6's
+// PlayerView), or at an address with no contract at all.
+function isOlderContract(error: BaseError): boolean {
+  return Boolean(
+    error.walk(
+      (e) =>
+        e instanceof ContractFunctionZeroDataError ||
+        e instanceof AbiDecodingZeroDataError ||
+        e instanceof AbiDecodingDataSizeTooSmallError ||
+        // viem doesn't export this class from its entry point; the name is
+        // set on the instance (`name = 'PositionOutOfBoundsError'`).
+        (e instanceof BaseError && e.name === "PositionOutOfBoundsError"),
+    ),
+  );
 }
 
 // An error whose message is written for users and safe to show as is.

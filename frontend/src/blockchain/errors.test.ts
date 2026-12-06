@@ -2,7 +2,10 @@ import {
   BaseError,
   ContractFunctionExecutionError,
   ContractFunctionRevertedError,
+  ContractFunctionZeroDataError,
   createPublicClient,
+  decodeFunctionResult,
+  encodeAbiParameters,
   encodeErrorResult,
   type Hex,
   http,
@@ -369,5 +372,46 @@ describe('getConnectNotice', () => {
       tone: 'error',
       text: "Couldn't connect your wallet: Something went wrong.",
     });
+  });
+});
+
+// A frontend pointed at an older deployment: the call returns nothing (the
+// function doesn't exist there) or a shorter tuple than this ABI expects.
+describe('getErrorMessage: contract older than the app', () => {
+  const STALE =
+    'This app expects a newer contract version. Check the contract address.';
+
+  function asReadError(cause: BaseError) {
+    return new ContractFunctionExecutionError(cause, {
+      abi: scoreSystemAbi,
+      functionName: 'getPlayerData',
+      args: ['0x70997970C51812dc3A010C7d01b50e0d17dc79C8'],
+    });
+  }
+
+  it('explains a function the deployed contract does not have', () => {
+    const error = asReadError(
+      new ContractFunctionZeroDataError({ functionName: 'WIN_REWARD' }),
+    );
+    expect(getErrorMessage(error)).toBe(STALE);
+  });
+
+  it('explains player data in the pre-v2 four-value shape', () => {
+    const oldShape = encodeAbiParameters(
+      [{ type: 'uint256' }, { type: 'bool' }, { type: 'bool' }, { type: 'uint256' }],
+      [10n, true, false, 0n],
+    );
+    let decodeError: unknown;
+    try {
+      decodeFunctionResult({
+        abi: scoreSystemAbi,
+        functionName: 'getPlayerData',
+        data: oldShape,
+      });
+    } catch (err) {
+      decodeError = err;
+    }
+    expect(decodeError).toBeInstanceOf(BaseError);
+    expect(getErrorMessage(asReadError(decodeError as BaseError))).toBe(STALE);
   });
 });

@@ -2,6 +2,7 @@ import {
   parseEventLogs,
   type Address,
   type Hash,
+  type ReadContractReturnType,
   type TransactionReceipt,
 } from "viem";
 import { publicClient, getWalletClient } from "./viem";
@@ -11,15 +12,13 @@ import { UserFacingError } from "./errors";
 
 const scoreSystem = { address: scoreSystemAddress, abi: scoreSystemAbi } as const;
 
-export type PlayerData = {
-  score: bigint;
-  registered: boolean;
-  wonTshirt: boolean;
-  lastPlayed: bigint;
-  // Unix seconds of the next allowed play, from the contract (0 = no cooldown).
-  // Fixed until the next play, so the UI counts down to it locally.
-  nextPlayAt: bigint;
-};
+// The contract's PlayerView struct, derived from the ABI so a new field can't
+// be silently left out. nextPlayAt: unix seconds of the next allowed play
+// (0 = no cooldown), fixed until the next play, so the UI counts down locally.
+export type PlayerData = ReadContractReturnType<
+  typeof scoreSystemAbi,
+  "getPlayerData"
+>;
 
 // Read once so the UI never drifts from the contract. The constants are fixed
 // at deploy; `owner` can change through a two-step transfer, which takes a

@@ -30,7 +30,8 @@ function formatDuration(totalSeconds: number) {
 }
 
 function formatCooldown(cooldownTime?: bigint) {
-  if (cooldownTime === undefined) return 'Daily cooldown';
+  if (cooldownTime === undefined) return 'Cooldown';
+  if (cooldownTime === 0n) return 'No cooldown';
   const seconds = Number(cooldownTime);
   return seconds % 3600 === 0
     ? `${seconds / 3600}h cooldown`
@@ -56,6 +57,9 @@ export function GameComponent({
   const onCooldown = secondsLeft > 0;
   const ready = registered && !onCooldown;
   const canPlay = ready && !playTx.pending;
+
+  const winText =
+    winReward === undefined ? 'You won!' : `You won! +${winReward.toString()} points`;
 
   async function handlePlay() {
     if (guess === undefined) return;
@@ -123,11 +127,7 @@ export function GameComponent({
             {result.won ? <CheckIcon size={18} /> : <CrossIcon size={18} />}
           </span>
           <div>
-            <strong>{result.won
-                ? winReward === undefined
-                  ? 'You won!'
-                  : `You won! +${winReward.toString()} points`
-                : 'Not this time'}</strong>
+            <strong>{result.won ? winText : 'Not this time'}</strong>
             <span>
               You guessed {result.guessedNumber.toString()}, the number was{' '}
               {result.correctNumber.toString()}.

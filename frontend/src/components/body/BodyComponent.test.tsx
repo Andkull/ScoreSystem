@@ -5,6 +5,7 @@ import type { GameConfig } from '../../blockchain/contractFunctions';
 import { useGameConfig } from '../../hooks/useGameConfig';
 import { usePlayerData } from '../../hooks/usePlayerData';
 import { BodyComponent } from './BodyComponent';
+import { playerData } from '../../test/fixtures';
 
 vi.mock('../../blockchain/contractFunctions', () => ({
   registerPlayer: vi.fn(),
@@ -64,7 +65,7 @@ describe('BodyComponent admin gate', () => {
   beforeEach(() => {
     vi.mocked(useGameConfig).mockReturnValue(configState());
     vi.mocked(usePlayerData).mockReturnValue({
-      player: { score: 0n, registered: true, wonTshirt: false, lastPlayed: 0n, nextPlayAt: 0n },
+      player: playerData(),
       error: undefined,
       refresh: vi.fn(async () => {}),
     });

@@ -8,11 +8,9 @@ import {
 } from 'viem';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { scoreSystemAbi } from '../../blockchain/abi';
-import type {
-  GameResult,
-  PlayerData,
-} from '../../blockchain/contractFunctions';
+import type { GameResult } from '../../blockchain/contractFunctions';
 import { playGame } from '../../blockchain/contractFunctions';
+import { playerData } from '../../test/fixtures';
 import { GameComponent } from './GameComponent';
 
 vi.mock('../../blockchain/contractFunctions', () => ({
@@ -26,16 +24,7 @@ const WIN_REWARD = 7n;
 // Fixed "now" so countdown text is exact: 2026-01-01T12:00:00Z.
 const NOW_SECONDS = 1_767_268_800n;
 
-function player(overrides: Partial<PlayerData> = {}): PlayerData {
-  return {
-    score: 0n,
-    registered: true,
-    wonTshirt: false,
-    lastPlayed: 0n,
-    nextPlayAt: 0n,
-    ...overrides,
-  };
-}
+const player = playerData;
 
 function renderGame(props: Partial<Parameters<typeof GameComponent>[0]> = {}) {
   const onPlayed = vi.fn(async () => {});
@@ -134,7 +123,18 @@ describe('GameComponent', () => {
       expect(
         screen.getByText('Pick a number between 1 and 3. Guess correctly to earn points.'),
       ).toBeInTheDocument();
-      expect(screen.getByText('Daily cooldown')).toBeInTheDocument();
+      expect(screen.getByText('Cooldown')).toBeInTheDocument();
+    });
+
+    it('shows a cooldown that is not whole hours in full', () => {
+      renderGame({ player: player({ registered: false }), cooldownTime: 5_400n });
+      expect(screen.getByText('1h 30m 0s cooldown')).toBeInTheDocument();
+    });
+
+    it('never shows a zero-hour cooldown', () => {
+      renderGame({ player: player({ registered: false }), cooldownTime: 0n });
+      expect(screen.getByText('No cooldown')).toBeInTheDocument();
+      expect(screen.queryByText('0h cooldown')).not.toBeInTheDocument();
     });
   });
 
@@ -214,6 +214,17 @@ describe('GameComponent', () => {
       expect(onPlayed).toHaveBeenCalledOnce();
       // The guess is cleared after a confirmed play.
       expect(numberButton(2)).toHaveAttribute('aria-pressed', 'false');
+    });
+
+    it('shows a win without a number while the reward is still loading', async () => {
+      vi.mocked(playGame).mockResolvedValue(WIN);
+      const { user } = renderGame({ winReward: undefined });
+
+      await user.click(numberButton(2));
+      await user.click(playButton());
+
+      expect(await screen.findByText('You won!')).toBeInTheDocument();
+      expect(screen.queryByText(/points$/)).not.toBeInTheDocument();
     });
 
     it('shows a loss with the correct number', async () => {

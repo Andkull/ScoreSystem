@@ -4,6 +4,7 @@ import { BaseError } from 'viem';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlayerData } from '../../blockchain/contractFunctions';
 import { getGameConfig, getPlayerData } from '../../blockchain/contractFunctions';
+import { playerData } from '../../test/fixtures';
 import { createQueryWrapper } from '../../test/queryWrapper';
 import { BodyComponent } from './BodyComponent';
 
@@ -72,13 +73,7 @@ describe('BodyComponent player Retry (real hooks)', () => {
 
     await userEvent.click(again);
     await act(async () => {
-      thirdTry.resolve({
-        score: 7n,
-        registered: true,
-        wonTshirt: false,
-        lastPlayed: 0n,
-        nextPlayAt: 0n,
-      });
+      thirdTry.resolve(playerData({ score: 7n }));
     });
 
     await waitFor(() =>
