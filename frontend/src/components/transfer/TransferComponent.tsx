@@ -52,16 +52,21 @@ export function TransferComponent({
     recipient !== undefined &&
     amount !== undefined &&
     amount <= score &&
-    !transferTx.pending;
+    transferTx.canRun;
 
   async function handleTransfer(event: FormEvent) {
     event.preventDefault();
     if (!canTransfer || !recipient || amount === undefined) return;
 
-    const done = await transferTx.run(async (tx) => {
-      await transferPoints(recipient, amount, tx.onSubmitted);
-      return { to: recipient, amount };
-    }, onTransferred);
+    const transfer = { to: recipient, amount };
+    const done = await transferTx.run(
+      async (tx) => {
+        await transferPoints(recipient, amount, tx.onSubmitted);
+        return transfer;
+      },
+      onTransferred,
+      () => transfer,
+    );
     if (done) {
       setRecipientInput('');
       setAmountInput('');
@@ -129,6 +134,8 @@ export function TransferComponent({
 
       <TxStatus
         state={transferTx.status}
+        onCheckAgain={transferTx.checkAgain}
+        checking={transferTx.checking}
         success={
           sent &&
           `Sent ${sent.amount.toString()} points to ${shortenAddress(sent.to)}.`

@@ -1,7 +1,9 @@
 import {
   parseEventLogs,
+  TransactionReceiptNotFoundError,
   type Address,
   type Hash,
+  type ReplacementReturnType,
   type TransactionReceipt,
 } from "viem";
 import { publicClient, getWalletClient } from "./viem";
@@ -11,6 +13,7 @@ import { UserFacingError } from "./errors";
 import {
   ReceiptUnavailableError,
   ResultUnreadableError,
+  TransactionReplacedError,
   TransactionRevertedError,
 } from "./txErrors";
 
@@ -80,17 +83,46 @@ async function waitForConfirmation(
   onSubmitted?: OnSubmitted,
 ): Promise<TransactionReceipt> {
   onSubmitted?.(hash);
+  let current = hash;
+  let replacement: ReplacementReturnType | undefined;
   let receipt: TransactionReceipt;
   try {
-    receipt = await publicClient.waitForTransactionReceipt({ hash });
+    receipt = await publicClient.waitForTransactionReceipt({
+      hash,
+      // viem follows a replacement and resolves with its receipt.
+      onReplaced(replaced) {
+        replacement = replaced;
+        if (replaced.reason === "repriced") {
+          // Sped up: the same write under a new hash.
+          current = replaced.transaction.hash;
+          onSubmitted?.(current);
+        }
+      },
+    });
   } catch (err) {
     // Timeout, receipt not found or an RPC error: the outcome is unknown.
-    throw new ReceiptUnavailableError(hash, err);
+    throw new ReceiptUnavailableError(current, err);
+  }
+  if (replacement && replacement.reason !== "repriced") {
+    throw new TransactionReplacedError(hash);
   }
   if (receipt.status === "reverted") {
-    throw new TransactionRevertedError(hash, receipt);
+    throw new TransactionRevertedError(current, receipt);
   }
   return receipt;
+}
+
+// For "Check again" after a receipt wait failed: the receipt, or undefined if
+// the transaction isn't mined yet. Other failures (RPC down) are thrown.
+export async function findTransactionReceipt(
+  hash: Hash,
+): Promise<TransactionReceipt | undefined> {
+  try {
+    return await publicClient.getTransactionReceipt({ hash });
+  } catch (err) {
+    if (err instanceof TransactionReceiptNotFoundError) return undefined;
+    throw err;
+  }
 }
 
 // Every write simulates first so reverts surface with the contract's reason
@@ -161,9 +193,15 @@ export async function playGame(
     // estimation can pick the cheaper losing path and a win runs out of gas.
     gas: 100_000n,
   });
-  const hash = await wallet.writeContract(request);
-  const receipt = await waitForConfirmation(hash, onSubmitted);
+  const receipt = await waitForConfirmation(
+    await wallet.writeContract(request),
+    onSubmitted,
+  );
+  return readGameResult(receipt);
+}
 
+// The game's outcome from its mined receipt (also used by "Check again").
+export function readGameResult(receipt: TransactionReceipt): GameResult {
   const [event] = parseEventLogs({
     abi: scoreSystemAbi,
     eventName: "GamePlayed",
@@ -171,7 +209,7 @@ export async function playGame(
   });
   if (!event) {
     throw new ResultUnreadableError(
-      hash,
+      receipt.transactionHash,
       "You played, but the result couldn't be read. Check your score.",
     );
   }

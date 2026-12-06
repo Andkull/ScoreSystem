@@ -2,7 +2,11 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { TransactionReceipt } from 'viem';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { transferPoints } from '../../blockchain/contractFunctions';
+import {
+  findTransactionReceipt,
+  transferPoints,
+} from '../../blockchain/contractFunctions';
+import { ReceiptUnavailableError } from '../../blockchain/txErrors';
 import { useMemberLookup } from '../../hooks/useMemberLookup';
 import {
   AWAITING_WALLET,
@@ -16,6 +20,7 @@ import { TransferComponent } from './TransferComponent';
 
 vi.mock('../../blockchain/contractFunctions', () => ({
   transferPoints: vi.fn(),
+  findTransactionReceipt: vi.fn(),
 }));
 vi.mock('../../hooks/useMemberLookup', () => ({
   useMemberLookup: vi.fn(),
@@ -104,5 +109,38 @@ describe('TransferComponent transaction lifecycle', () => {
 
     await user.type(screen.getByLabelText('Amount'), '1');
     expect(screen.queryByText(/Sent 5 points/)).not.toBeInTheDocument();
+  });
+
+  it('blocks a resend while the first transfer is unconfirmed, until Check again finds it', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(transferPoints).mockImplementation(async (_to, _amount, onSubmitted) => {
+      onSubmitted?.(TX_HASH);
+      throw new ReceiptUnavailableError(TX_HASH, new Error('timeout'));
+    });
+    const { user } = renderTransfer();
+
+    await user.type(screen.getByLabelText('Amount'), '5');
+    await user.click(sendButton());
+
+    expect(
+      await screen.findByText(/couldn't confirm the transaction yet/),
+    ).toBeInTheDocument();
+    expect(sendButton()).toBeDisabled();
+    // Editing the form doesn't unblock it: the first one may still land.
+    await user.type(screen.getByLabelText('Amount'), '1');
+    expect(screen.getByText(/couldn't confirm the transaction yet/)).toBeInTheDocument();
+    expect(sendButton()).toBeDisabled();
+    expect(transferPoints).toHaveBeenCalledOnce();
+
+    vi.mocked(findTransactionReceipt).mockResolvedValue({
+      status: 'success',
+    } as TransactionReceipt);
+    await user.click(screen.getByRole('button', { name: 'Check again' }));
+
+    expect(
+      await screen.findByText('Sent 5 points to 0x3C44...93BC.'),
+    ).toBeInTheDocument();
+    expect(findTransactionReceipt).toHaveBeenCalledExactlyOnceWith(TX_HASH);
+    expect(sendButton()).toBeEnabled();
   });
 });

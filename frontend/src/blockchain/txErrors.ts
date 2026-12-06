@@ -13,9 +13,25 @@ export class TransactionRevertedError extends UserFacingError {
   readonly receipt: TransactionReceipt;
 
   constructor(hash: Hash, receipt: TransactionReceipt) {
-    super("Transaction reverted", { cause: receipt });
+    super("The transaction failed on-chain, so nothing changed.", {
+      cause: receipt,
+    });
     this.hash = hash;
     this.receipt = receipt;
+  }
+}
+
+// The wallet cancelled or replaced it with a different transaction, so the
+// one the app sent never ran. (A sped-up, "repriced" one is the same write.)
+export class TransactionReplacedError extends UserFacingError {
+  override name = "TransactionReplacedError";
+  readonly hash: Hash;
+
+  constructor(hash: Hash) {
+    super(
+      "This transaction was cancelled or replaced in your wallet, so it didn't go through.",
+    );
+    this.hash = hash;
   }
 }
 

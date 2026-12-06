@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Address } from 'viem';
 import {
   playGame,
+  readGameResult,
   type GameResult,
   type PlayerData,
 } from '../../blockchain/contractFunctions';
@@ -53,13 +54,14 @@ export function GameComponent({
   const secondsLeft = Math.max(0, Number(nextPlayAt) - Math.floor(now / 1000));
   const onCooldown = secondsLeft > 0;
   const ready = registered && cooldownKnown && !onCooldown;
-  const canPlay = ready && !playTx.pending;
+  const canPlay = ready && playTx.canRun;
 
   async function handlePlay() {
     if (guess === undefined) return;
     const outcome = await playTx.run(
       (tx) => playGame(guess, tx.onSubmitted),
       onPlayed,
+      readGameResult,
     );
     if (outcome) setGuess(undefined);
   }
@@ -120,6 +122,8 @@ export function GameComponent({
       )}
       <TxStatus
         state={playTx.status}
+        onCheckAgain={playTx.checkAgain}
+        checking={playTx.checking}
         success={
           result && (
             <div className={`gameResult ${result.won ? 'won' : 'lost'}`}>

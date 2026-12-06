@@ -1,10 +1,17 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { UserRejectedRequestError, type Hash } from 'viem';
+import {
+  UserRejectedRequestError,
+  type Hash,
+  type TransactionReceipt,
+} from 'viem';
 import { describe, expect, it, vi } from 'vitest';
+import { findTransactionReceipt } from '../blockchain/contractFunctions';
 import { UserFacingError } from '../blockchain/errors';
 import {
   ReceiptUnavailableError,
   ResultUnreadableError,
+  TransactionReplacedError,
+  TransactionRevertedError,
 } from '../blockchain/txErrors';
 import { useTransaction, type TxContext } from './useTransaction';
 
@@ -20,6 +27,35 @@ function deferred<T = void>() {
 }
 
 const HASH: Hash = `0x${'ab'.repeat(32)}`;
+
+vi.mock('../blockchain/contractFunctions', () => ({
+  findTransactionReceipt: vi.fn(),
+}));
+
+function minedReceipt(status: 'success' | 'reverted') {
+  return { status, logs: [], transactionHash: HASH } as unknown as TransactionReceipt;
+}
+
+// A hook whose last write was sent but whose receipt couldn't be fetched.
+async function renderUnconfirmed(
+  fromReceipt: (receipt: TransactionReceipt) => string = () => 'from receipt',
+) {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const onSettled = vi.fn(async () => {});
+  const hook = renderHook(() => useTransaction<string>());
+  await act(async () => {
+    await hook.result.current.run(
+      async ({ onSubmitted }) => {
+        onSubmitted(HASH);
+        throw new ReceiptUnavailableError(HASH, new Error('timeout'));
+      },
+      onSettled,
+      fromReceipt,
+    );
+  });
+  onSettled.mockClear();
+  return { ...hook, onSettled };
+}
 
 describe('useTransaction', () => {
   it('starts idle and not pending', () => {
@@ -403,5 +439,176 @@ describe('useTransaction', () => {
     act(() => result.current.reset());
     expect(result.current.status).toEqual({ phase: 'wallet' });
     expect(result.current.pending).toBe(true);
+  });
+
+  it('takes the hash from a revert error even if the hash was never reported', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { result } = renderHook(() => useTransaction<string>());
+    const error = new TransactionRevertedError(HASH, minedReceipt('reverted'));
+
+    await act(async () => {
+      await result.current.run(async () => {
+        throw error;
+      });
+    });
+    expect(result.current.status).toEqual({
+      phase: 'failed',
+      hash: HASH,
+      message: error.message,
+    });
+  });
+
+  it('takes the hash from a replaced-transaction error', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { result } = renderHook(() => useTransaction<string>());
+    const error = new TransactionReplacedError(HASH);
+
+    await act(async () => {
+      await result.current.run(async () => {
+        throw error;
+      });
+    });
+    expect(result.current.status).toEqual({
+      phase: 'failed',
+      hash: HASH,
+      message: error.message,
+    });
+  });
+
+  describe('unconfirmed: sent, receipt unknown', () => {
+    it('blocks another send until it is resolved', async () => {
+      const { result } = await renderUnconfirmed();
+      expect(result.current.pending).toBe(false);
+      expect(result.current.canRun).toBe(false);
+
+      const action = vi.fn(async () => 'again');
+      let outcome: unknown = 'not set';
+      await act(async () => {
+        outcome = await result.current.run(action);
+      });
+      expect(action).not.toHaveBeenCalled();
+      expect(outcome).toBeUndefined();
+      expect(result.current.status.phase).toBe('unconfirmed');
+    });
+
+    it('is not dismissed by reset() (editing the form)', async () => {
+      const { result } = await renderUnconfirmed();
+      act(() => result.current.reset());
+      expect(result.current.status.phase).toBe('unconfirmed');
+      expect(result.current.canRun).toBe(false);
+    });
+
+    it('Check again: a successful receipt confirms it and refreshes', async () => {
+      const fromReceipt = vi.fn(() => 'from receipt');
+      const { result, onSettled } = await renderUnconfirmed(fromReceipt);
+      const mined = minedReceipt('success');
+      vi.mocked(findTransactionReceipt).mockResolvedValue(mined);
+
+      await act(async () => {
+        await result.current.checkAgain();
+      });
+
+      expect(findTransactionReceipt).toHaveBeenCalledExactlyOnceWith(HASH);
+      expect(fromReceipt).toHaveBeenCalledExactlyOnceWith(mined);
+      expect(result.current.status).toEqual({
+        phase: 'confirmed',
+        hash: HASH,
+        result: 'from receipt',
+      });
+      expect(onSettled).toHaveBeenCalledOnce();
+      expect(result.current.canRun).toBe(true);
+    });
+
+    it('Check again: a reverted receipt fails it, with the hash', async () => {
+      const { result, onSettled } = await renderUnconfirmed();
+      vi.mocked(findTransactionReceipt).mockResolvedValue(minedReceipt('reverted'));
+
+      await act(async () => {
+        await result.current.checkAgain();
+      });
+
+      expect(result.current.status).toEqual({
+        phase: 'failed',
+        hash: HASH,
+        message: 'The transaction failed on-chain, so nothing changed.',
+      });
+      expect(onSettled).toHaveBeenCalledOnce();
+      expect(result.current.canRun).toBe(true);
+    });
+
+    it('Check again: no receipt yet keeps it unconfirmed, with a note', async () => {
+      const { result, onSettled } = await renderUnconfirmed();
+      vi.mocked(findTransactionReceipt).mockResolvedValue(undefined);
+
+      await act(async () => {
+        await result.current.checkAgain();
+      });
+
+      expect(result.current.status).toMatchObject({
+        phase: 'unconfirmed',
+        hash: HASH,
+        stillUnconfirmed: true,
+      });
+      expect(onSettled).not.toHaveBeenCalled();
+      expect(result.current.canRun).toBe(false);
+    });
+
+    it('Check again: a failed lookup keeps it unconfirmed and is logged', async () => {
+      const { result } = await renderUnconfirmed();
+      const rpcDown = new Error('fetch failed');
+      vi.mocked(findTransactionReceipt).mockRejectedValue(rpcDown);
+
+      await act(async () => {
+        await result.current.checkAgain();
+      });
+
+      expect(result.current.status).toMatchObject({
+        phase: 'unconfirmed',
+        stillUnconfirmed: true,
+      });
+      expect(console.error).toHaveBeenLastCalledWith(
+        'Checking the transaction again failed',
+        rpcDown,
+      );
+    });
+
+    it('Check again: an unreadable result maps to unreadable', async () => {
+      const unreadable = new ResultUnreadableError(HASH, 'You played, but...');
+      const { result } = await renderUnconfirmed(() => {
+        throw unreadable;
+      });
+      vi.mocked(findTransactionReceipt).mockResolvedValue(minedReceipt('success'));
+
+      await act(async () => {
+        await result.current.checkAgain();
+      });
+
+      expect(result.current.status).toEqual({
+        phase: 'unreadable',
+        hash: HASH,
+        message: 'You played, but...',
+      });
+      expect(result.current.canRun).toBe(true);
+    });
+
+    it('Check again: a double click looks the receipt up once', async () => {
+      const { result } = await renderUnconfirmed();
+      const lookup = deferred<TransactionReceipt | undefined>();
+      vi.mocked(findTransactionReceipt).mockReturnValue(lookup.promise);
+
+      let first!: Promise<void>;
+      act(() => {
+        first = result.current.checkAgain();
+        void result.current.checkAgain();
+      });
+      expect(result.current.checking).toBe(true);
+
+      await act(async () => {
+        lookup.resolve(undefined);
+        await first;
+      });
+      expect(findTransactionReceipt).toHaveBeenCalledOnce();
+      expect(result.current.checking).toBe(false);
+    });
   });
 });

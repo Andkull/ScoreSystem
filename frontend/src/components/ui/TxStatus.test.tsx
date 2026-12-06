@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { Hash } from 'viem';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { TxState } from '../../hooks/useTransaction';
 import { TxStatus } from './TxStatus';
 
@@ -18,11 +19,16 @@ function renderStatus(state: TxState<unknown>, success?: string) {
   return regions(container);
 }
 
-// The full hash, outside both live regions so it isn't read out on change.
+const REVERTED = 'The transaction failed on-chain, so nothing changed.';
+
+// A short form to read, the full hash in the DOM (title, copy, assistive
+// tech), and both outside the live regions so they aren't read out on change.
 function expectHashShown() {
-  const code = screen.getByText(HASH);
-  expect(code.tagName).toBe('CODE');
-  expect(code.closest('[aria-live]')).toBeNull();
+  const full = screen.getByText(HASH);
+  const code = full.closest('code');
+  expect(code).toHaveAttribute('title', HASH);
+  expect(code).toHaveTextContent('0x1234...abcd');
+  expect(code?.closest('[aria-live]')).toBeNull();
 }
 
 describe('TxStatus', () => {
@@ -82,9 +88,9 @@ describe('TxStatus', () => {
     const { polite, assertive } = renderStatus({
       phase: 'failed',
       hash: HASH,
-      message: 'Transaction reverted',
+      message: REVERTED,
     });
-    expect(assertive).toHaveTextContent('Transaction reverted');
+    expect(assertive).toHaveTextContent(REVERTED);
     expectHashShown();
     expect(polite).toBeEmptyDOMElement();
   });
@@ -139,7 +145,7 @@ describe('TxStatus', () => {
       { phase: 'wallet' },
       { phase: 'pending', hash: HASH },
       { phase: 'confirmed', hash: HASH, result: undefined },
-      { phase: 'failed', hash: HASH, message: 'Transaction reverted' },
+      { phase: 'failed', hash: HASH, message: REVERTED },
     ];
     for (const state of states) {
       rerender(<TxStatus state={state} />);
@@ -147,6 +153,42 @@ describe('TxStatus', () => {
       expect(current.polite).toBe(polite);
       expect(current.assertive).toBe(assertive);
     }
-    expect(assertive).toHaveTextContent('Transaction reverted');
+    expect(assertive).toHaveTextContent(REVERTED);
+  });
+
+  describe('unconfirmed', () => {
+    const UNCONFIRMED: TxState<unknown> = {
+      phase: 'unconfirmed',
+      hash: HASH,
+      message: "We couldn't confirm the transaction yet.",
+    };
+
+    it('says why sending is paused and offers Check again', async () => {
+      const onCheckAgain = vi.fn();
+      render(<TxStatus state={UNCONFIRMED} onCheckAgain={onCheckAgain} />);
+
+      expect(screen.getByRole('status')).toHaveTextContent(
+        "Sending again is paused so it isn't sent twice.",
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Check again' }));
+      expect(onCheckAgain).toHaveBeenCalledOnce();
+    });
+
+    it('disables Check again while checking', () => {
+      render(<TxStatus state={UNCONFIRMED} onCheckAgain={vi.fn()} checking />);
+      expect(screen.getByRole('button', { name: 'Checking...' })).toBeDisabled();
+    });
+
+    it('notes politely when it is still not confirmed', () => {
+      render(
+        <TxStatus
+          state={{ ...UNCONFIRMED, stillUnconfirmed: true }}
+          onCheckAgain={vi.fn()}
+        />,
+      );
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Still not confirmed. Try again in a moment.',
+      );
+    });
   });
 });

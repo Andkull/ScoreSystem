@@ -245,7 +245,7 @@ export function BodyComponent({ address }: BodyProps) {
           {address && player && !registered && (
             <button
               className='primaryButton fullWidth'
-              disabled={registerTx.pending}
+              disabled={!registerTx.canRun}
               onClick={handleRegister}
             >
               {registerTx.pending && <span className='spinner' aria-hidden='true' />}
@@ -255,6 +255,8 @@ export function BodyComponent({ address }: BodyProps) {
 
           <TxStatus
             state={registerTx.status}
+            onCheckAgain={registerTx.checkAgain}
+            checking={registerTx.checking}
             success="You're registered. Pick a number to play."
           />
           {playerError && (

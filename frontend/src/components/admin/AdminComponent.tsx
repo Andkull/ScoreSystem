@@ -43,20 +43,22 @@ export function AdminComponent({ onGiven, maxGrant }: AdminProps) {
         : undefined;
 
   const canGive =
-    member !== undefined && validAmount !== undefined && !giveTx.pending;
+    member !== undefined && validAmount !== undefined && giveTx.canRun;
   const memberOk = member !== undefined && memberData !== undefined;
 
   async function handleGive(event: FormEvent) {
     event.preventDefault();
     if (!canGive || !member || validAmount === undefined) return;
 
+    const given = { to: member, amount: validAmount };
     const done = await giveTx.run(
       async (tx) => {
         await adminGivePoints(member, validAmount, tx.onSubmitted);
-        return { to: member, amount: validAmount };
+        return given;
       },
       // Refreshes every player on screen, including the member looked up here.
       onGiven,
+      () => given,
     );
     if (done) {
       // Keep the member selected so their updated balance shows.
@@ -145,6 +147,8 @@ export function AdminComponent({ onGiven, maxGrant }: AdminProps) {
 
       <TxStatus
         state={giveTx.status}
+        onCheckAgain={giveTx.checkAgain}
+        checking={giveTx.checking}
         success={
           given &&
           `Gave ${given.amount.toString()} points to ${shortenAddress(given.to)}.`

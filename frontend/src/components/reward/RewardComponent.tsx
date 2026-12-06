@@ -37,7 +37,7 @@ export function RewardComponent({
     !owned &&
     tshirtCost !== undefined &&
     pointsNeeded === 0n &&
-    !buyTx.pending;
+    buyTx.canRun;
 
   async function handleBuy() {
     await buyTx.run((tx) => buyTshirt(tx.onSubmitted), onPurchased);
@@ -87,6 +87,8 @@ export function RewardComponent({
       )}
       <TxStatus
         state={buyTx.status}
+        onCheckAgain={buyTx.checkAgain}
+        checking={buyTx.checking}
         success={`T-shirt claimed! ${costText} points spent.`}
       />
 
