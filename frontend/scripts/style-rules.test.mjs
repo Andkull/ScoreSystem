@@ -288,8 +288,38 @@ describe('checkStyles', () => {
       const orphan = `${CARD}:1 not imported from ${ENTRY}, so it never loads`;
       const entry = (rest) => messages({ sheets: { [ENTRY]: lead + rest } });
 
-      it('does not follow one written without quotes or url()', () => {
-        expect(entry('@import ../components/Card.css;\n')).toEqual([orphan]);
+      const ignored = (line) =>
+        `${ENTRY}:${line} @import ignored by browsers: it must come before any rule, as @import '…' or @import url(…)`;
+
+      it('reports one written without quotes or url(), and does not follow it', () => {
+        expect(entry('@import ../components/Card.css;\n')).toEqual([orphan, ignored(3)]);
+      });
+
+      it('does not follow one inside the string of an earlier statement', () => {
+        const found = messages({
+          sheets: { [ENTRY]: `@charset "x @import '../components/Card.css';";\n${lead}` },
+        });
+        expect(found).toEqual([orphan]);
+      });
+
+      it('reports one that comes after anything but @charset, @layer and other imports', () => {
+        expect(entry("@namespace svg url(http://www.w3.org/2000/svg);\n@import '../components/Card.css';\n")).toEqual([orphan, ignored(4)]);
+        expect(entry("oops;\n@import '../components/Card.css';\n")).toEqual([orphan, ignored(4)]);
+      });
+
+      it('follows imports written tightly, with conditions, and after @charset and @layer', () => {
+        const found = messages({
+          sheets: {
+            [ENTRY]:
+              '@charset "utf-8";\n@layer base, parts;\n@import\'./tokens.css\';\n@IMPORT url( "./fonts.css" ) layer(base) supports(display: grid) screen;\n@import url(../components/Card.css);\n',
+          },
+        });
+        expect(found).toEqual([]);
+      });
+
+      it('takes a second import with no semicolon before it as part of the first', () => {
+        const found = messages({ sheets: { [ENTRY]: `${lead}@import './gone.css'\n@import '../components/Card.css';\n` } });
+        expect(found).toEqual([orphan, 'src/styles/gone.css:1 imported, but the file does not exist under src/']);
       });
 
       it('does not follow one inside a string', () => {
@@ -299,14 +329,14 @@ describe('checkStyles', () => {
       it('reports one that comes after a rule, and does not follow it', () => {
         expect(entry(".card {\n  color: var(--color-ink);\n}\n@import '../components/Card.css';\n")).toEqual([
           orphan,
-          `${ENTRY}:6 @import after a rule is ignored by browsers: move it to the top`,
+          ignored(6),
         ]);
       });
 
       it('reports one inside @media, and does not follow it', () => {
         expect(entry("@media print {\n  @import '../components/Card.css';\n}\n")).toEqual([
           orphan,
-          `${ENTRY}:4 @import after a rule is ignored by browsers: move it to the top`,
+          ignored(4),
         ]);
       });
 

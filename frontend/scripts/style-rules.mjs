@@ -64,6 +64,11 @@ const STRING = /"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'/g;
 // A string, a url(...) or a comment, whichever starts first: a comment
 // opener inside a string or a URL is not a comment.
 const STRING_URL_OR_COMMENT = /"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|url\([^)\r\n]*\)|\/\*[\s\S]*?\*\//gi;
+// One statement that may stand at the top of a sheet, ahead of the first
+// rule: @charset, an @layer statement or an @import (whose target is one of
+// the groups). Sticky: each match starts where the last one ended.
+const LEADING_STATEMENT =
+  /\s*(?:@charset\s+"[^"]*"\s*;|@layer\s+[\w\s.,-]+;|@import\s*(?:url\(\s*(?:"([^"]+)"|'([^']+)'|([^'")\s]+))\s*\)|"([^"]+)"|'([^']+)')[^;{}]*;)/iy;
 const DEFINITION = /(?<![\w-])(--[\w-]+)\s*:\s*([^;{}]*)/g;
 const VAR_USE = /var\(\s*(--[\w-]+)/gi;
 
@@ -291,25 +296,27 @@ export function checkStyles({ sheets: rawSheets, sources }) {
       report(file, 1, 'imported, but the file does not exist under src/');
       return;
     }
-    // Only what a browser follows: `@import '…'` or `@import url(…)` ahead
-    // of the first rule. One further down is ignored, and so is one without
-    // quotes or url(); text in a string is not an import at all.
-    const firstRule = sheet.css.indexOf('{');
-    const head = firstRule === -1 ? sheet.css : sheet.css.slice(0, firstRule);
-    for (const match of head.matchAll(/@import\s+(?:url\(\s*(?:['"]([^'"]+)['"]|([^'")\s]+))|['"]([^'"]+)['"])/gi)) {
-      const target = match[1] ?? match[2] ?? match[3];
+    // Only what a browser follows: `@import '…'` or `@import url(…)` at
+    // the top of the sheet, with nothing before it but @charset, @layer
+    // statements and other imports. Any other @import is ignored there, so
+    // it is reported here.
+    LEADING_STATEMENT.lastIndex = 0;
+    let top = 0;
+    for (let match; (match = LEADING_STATEMENT.exec(sheet.css)); top = LEADING_STATEMENT.lastIndex) {
+      const target = match.slice(1).find((group) => group !== undefined);
+      if (target === undefined) continue;
       if (/^([a-z][a-z\d+.-]*:|\/\/)/i.test(target)) {
-        report(file, lineAt(sheet.css, match.index), `@import of ${target}: stylesheets load from src/ only`);
+        const line = lineAt(sheet.css, match.index + match[0].search(/@import/i));
+        report(file, line, `@import of ${target}: stylesheets load from src/ only`);
       } else {
         follow(posix.join(posix.dirname(file), target));
       }
     }
-    if (firstRule !== -1) {
-      const rest = blank(sheet.css, STRING);
-      for (const match of rest.matchAll(/@import(?![\w-])/gi)) {
-        if (match.index > firstRule) {
-          report(file, lineAt(rest, match.index), '@import after a rule is ignored by browsers: move it to the top');
-        }
+    const rest = blank(sheet.css, STRING_URL_OR_COMMENT);
+    for (const match of rest.matchAll(/@import(?![\w-])/gi)) {
+      if (match.index >= top) {
+        const line = lineAt(rest, match.index);
+        report(file, line, "@import ignored by browsers: it must come before any rule, as @import '…' or @import url(…)");
       }
     }
   };
