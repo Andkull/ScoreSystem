@@ -36,8 +36,6 @@
     --color-on-brand: #0a0a0a;
     /* Orange as text on light: 4.8:1 on page, 5.6:1 on surface. */
     --color-brand-ink: #b83e00;
-    /* Ink on it is 16.2:1; brand-ink on it is 4.5:1 (large text only). */
-    --color-brand-soft: #ffe3d1;
 
     /* ----- Colour: the board (the only dark surface) ----- */
     --color-board: #0a0a0a;
@@ -48,12 +46,12 @@
     --color-on-board-muted: #a8a8a0;
 
     /* ----- Colour: status (text colour, then its tint) ----- */
-    /* Each text colour is at least 5.3:1 on its own tint, 5.6:1 on page. */
+    /* Each text colour is at least 5.3:1 on its own tint, 5.6:1 on page.
+       Warning has no tint yet: it is text only. */
     --color-success: #17693f;
     --color-success-soft: #ddf2e5;
     /* A brown-yellow, kept clearly apart from the brand orange. */
     --color-warning: #7a4f00;
-    --color-warning-soft: #ffefc2;
     --color-danger: #b3202b;
     --color-danger-soft: #fbe0e2;
 
@@ -76,7 +74,6 @@
     --text-xl: 1.5rem;
     --text-3xl: 2.75rem;
     --text-4xl: 3.5rem;
-    --text-display: clamp(3.5rem, 8vw, 6.5rem);
     /* Mono is wide: labels set in it step down. */
     --text-label: 0.75rem;
 
@@ -107,10 +104,8 @@
     --space-6: 1.5rem;
     --space-7: 1.75rem;
     --space-8: 2rem;
-    --space-9: 2.25rem;
     --space-10: 2.5rem;
     --space-12: 3rem;
-    --space-14: 3.5rem;
     --space-16: 4rem;
 
     /* ----- Sizes of things ----- */
@@ -119,7 +114,6 @@
     --size-control: 2.75rem;
     --size-control-sm: 2.25rem;
     --size-icon-box: 2.375rem;
-    --size-tile: 4.25rem;
     --size-dot: 0.4375rem;
     --size-scene-slot: 7.5rem;
     --size-scene-tile-width: 2.125rem;
@@ -130,7 +124,8 @@
     /* Added with the re-skin (#24): three widths the old layout fixed in px. */
     /* The measure of running copy: hero text, banner text. */
     --width-copy: 32.5rem;
-    --width-score-card: 13.75rem;
+    /* The column the stakes' figures sit in on a phone. */
+    --width-figure: 5rem;
     /* The narrowest the play button gets, so its label can change in place. */
     --width-button: 8.75rem;
 
@@ -158,7 +153,9 @@
     --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
 
     /* ----- Breakpoints (for reference: media queries can't read these) -----
-       phone  max-width: 520px
-       header max-width: 560px
-       tablet max-width: 860px */
+       Mobile-first: base styles are for a 360px phone (nothing overflows at
+       320px), and wider layouts are added with min-width.
+       tablet  min-width: 768px
+       desktop min-width: 1280px
+       Sheets not yet rewritten (CardHeading) still use max-width: 520px. */
 }

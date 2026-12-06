@@ -1,0 +1,140 @@
+/* Imported from styles/index.css, which fixes the cascade order. Do not import from TSX. */
+
+/* ---------- Bento ----------
+   Under the board: tiles of mixed sizes (docs/design/references/notes.md,
+   "spotlight cards for points, streak, reward"). For a visitor, the stakes;
+   for a player, points and streak small and the reward wide. */
+
+.bento {
+    display: grid;
+    gap: var(--space-3);
+    margin-top: var(--space-3);
+}
+
+/* A player's two figures sit side by side even on a phone. */
+.standing {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.standing > .rewardCard {
+    grid-column: 1 / -1;
+}
+
+.statTile {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1-5);
+    padding: var(--space-4);
+    border: var(--line-thin) solid var(--color-line);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+}
+
+.statLabel {
+    color: var(--color-ink-muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-label);
+    font-weight: var(--weight-mono);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+}
+
+.statFigure {
+    font-family: var(--font-display);
+    font-size: var(--text-3xl);
+    font-weight: var(--weight-display);
+    line-height: var(--leading-flat);
+    font-variant-numeric: tabular-nums;
+}
+
+.statNote {
+    color: var(--color-ink-muted);
+    font-size: var(--text-md);
+    line-height: var(--leading-snug);
+    text-wrap: pretty;
+}
+
+/* The stakes on a phone: one row each, the figure in a fixed column so the
+   three line up like rows on a board. */
+.rules .statTile {
+    display: grid;
+    grid-template-columns: var(--width-figure) minmax(0, 1fr);
+    grid-template-areas:
+        'figure label'
+        'figure note';
+    align-items: center;
+    column-gap: var(--space-4);
+}
+
+.rules .statLabel {
+    grid-area: label;
+    align-self: end;
+}
+
+.rules .statFigure {
+    grid-area: figure;
+}
+
+.rules .statNote {
+    grid-area: note;
+    align-self: start;
+}
+
+/* One lamp per win, up to five: the figure above says the same in digits. */
+.streakLamps {
+    display: flex;
+    gap: var(--space-1);
+}
+
+.streakLamp {
+    flex: 1;
+    max-width: var(--space-8);
+    height: var(--space-2);
+    border-radius: var(--radius-sm);
+    background: var(--color-sunken);
+}
+
+.streakLamp.lit {
+    background: var(--color-brand);
+}
+
+@media (min-width: 768px) {
+    .bento {
+        gap: var(--space-4);
+        margin-top: var(--space-4);
+    }
+
+    .statTile {
+        padding: var(--space-6);
+    }
+
+    .statFigure {
+        font-size: var(--text-4xl);
+    }
+
+    .rules {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    /* Three tiles across, each stacked like a player's. */
+    .rules .statTile {
+        display: flex;
+        align-items: stretch;
+    }
+
+    .rules .statLabel,
+    .rules .statNote {
+        align-self: auto;
+    }
+}
+
+@media (min-width: 1280px) {
+    /* Points and streak narrow, the reward as wide as both. */
+    .standing {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+
+    .standing > .rewardCard {
+        grid-column: span 2;
+    }
+}

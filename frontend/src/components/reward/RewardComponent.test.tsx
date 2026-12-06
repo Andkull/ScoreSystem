@@ -35,7 +35,7 @@ function renderReward() {
   return { onPurchased, user: userEvent.setup() };
 }
 
-const buyButton = () => screen.getByRole('button', { name: /buy/i });
+const buyButton = () => screen.getByRole('button', { name: /^claim/i });
 
 describe('RewardComponent transaction lifecycle', () => {
   it('goes awaiting wallet → pending with hash → confirmed', async () => {
@@ -46,7 +46,7 @@ describe('RewardComponent transaction lifecycle', () => {
     await user.click(buyButton());
     expect(screen.getByRole('status')).toHaveTextContent(AWAITING_WALLET);
     expectBusy(buyButton());
-    expect(buyButton()).toHaveTextContent('Buying...');
+    expect(buyButton()).toHaveTextContent('Claiming...');
 
     write.submit();
     expect(screen.getByRole('status')).toHaveTextContent(WAITING);
@@ -74,7 +74,7 @@ describe('RewardComponent transaction lifecycle', () => {
     await userEvent.setup().click(buyButton());
     const success = await screen.findByText('T-shirt claimed! 50 points spent.');
 
-    // The refreshed player owns it now, so the button is disabled.
+    // The refreshed player owns it now, so the button goes away.
     rerender(
       <RewardComponent
         {...props}
@@ -94,6 +94,37 @@ describe('RewardComponent transaction lifecycle', () => {
     expect(await screen.findByText(REJECTED)).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent(REJECTED);
     expect(buyButton()).toBeEnabled();
-    expect(buyButton()).toHaveTextContent('Buy T-shirt');
+    expect(buyButton()).toHaveTextContent('Claim T-shirt');
+  });
+});
+
+describe('RewardComponent button', () => {
+  const render_ = (player: Parameters<typeof playerData>[0]) =>
+    render(
+      <RewardComponent
+        address={ADDRESS}
+        player={playerData(player)}
+        tshirtCost={50n}
+        onPurchased={async () => {}}
+      />,
+    );
+
+  it('shows progress and no button below the cost', () => {
+    render_({ score: 30n });
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '60');
+    expect(screen.getByText('20 to go')).toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('offers the T-shirt once the points are there', () => {
+    render_({ score: 50n });
+    expect(buyButton()).toBeEnabled();
+    expect(buyButton()).toHaveClass('primaryButton');
+  });
+
+  it('says the T-shirt is claimed, with no button, once it is owned', () => {
+    render_({ score: 5n, wonTshirt: true });
+    expect(screen.getByRole('heading', { name: 'T-shirt claimed' })).toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 });

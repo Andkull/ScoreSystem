@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { createRef } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { chainConfig } from '../../blockchain/chainConfig';
 import { WRONG_NETWORK_HINT_ID } from '../../hooks/writeGate';
@@ -69,5 +70,32 @@ describe('NetworkBanner', () => {
   it('shows a failed switch as an alert', () => {
     renderBanner({ notice: { tone: 'error', text: "Couldn't switch networks: boom" } });
     expect(screen.getByText("Couldn't switch networks: boom")).toHaveAttribute('role', 'alert');
+  });
+});
+
+describe('NetworkBanner title', () => {
+  it('is plain text above the game, read once: the alert holds only the explanation', () => {
+    renderBanner();
+    expect(screen.queryByRole('heading')).not.toBeInTheDocument();
+    expect(screen.getByText('Wrong network').tagName).toBe('P');
+    const alert = screen.getAllByRole('alert')[0];
+    expect(alert).toHaveTextContent('sending is paused');
+    expect(alert).not.toHaveTextContent('Wrong network');
+  });
+
+  it("is the step's heading, focusable and outside the alert, inside the board", () => {
+    renderBanner({ headingRef: createRef<HTMLHeadingElement>() });
+    const heading = screen.getByRole('heading', { level: 2, name: 'Wrong network' });
+    expect(heading).toHaveAttribute('tabindex', '-1');
+    expect(screen.getAllByRole('alert')[0]).not.toContainElement(heading);
+  });
+});
+
+describe('NetworkBanner as a step', () => {
+  it("is the page's one primary action while it shows", () => {
+    renderBanner();
+    expect(screen.getByRole('button', { name: `Switch to ${APP_NAME}` })).toHaveClass(
+      'primaryButton',
+    );
   });
 });

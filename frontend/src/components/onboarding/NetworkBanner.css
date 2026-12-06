@@ -1,0 +1,53 @@
+/* Imported from styles/index.css, which fixes the cascade order. Do not import from TSX. */
+
+/* Wrong network: the switch step in the board's console, or a notice above
+   the game. Words first, then the one button, full width on a phone. */
+.networkBanner {
+    display: grid;
+    gap: var(--space-4);
+}
+
+.networkBannerTitle {
+    color: var(--color-danger);
+    font-size: var(--text-xl);
+}
+
+.networkBannerTitle:focus {
+    outline: none;
+}
+
+.networkBanner [role='alert'] > p[id] {
+    max-width: var(--width-copy);
+    margin-top: var(--space-1-5);
+    font-size: var(--text-md);
+    line-height: var(--leading-body);
+    text-wrap: pretty;
+}
+
+.networkBanner .txHint,
+.networkBanner .txError {
+    margin-top: 0;
+}
+
+/* Above the game, outside the console: a card of its own in the danger tint. */
+.main > .networkBanner {
+    margin-bottom: var(--space-4);
+    padding: var(--space-5);
+    border: var(--line-thin) solid var(--color-danger);
+    border-radius: var(--radius-lg);
+    background: var(--color-danger-soft);
+}
+
+@media (min-width: 768px) {
+    .networkBanner {
+        grid-template-columns: 1fr auto;
+        align-items: center;
+        column-gap: var(--space-8);
+    }
+
+    /* The outcome of a switch attempt sits under both. */
+    .networkBanner .txHint,
+    .networkBanner .txError {
+        grid-column: 1 / -1;
+    }
+}

@@ -1,109 +1,20 @@
 /* Imported from styles/index.css, which fixes the cascade order. Do not import from TSX. */
 
-/* ---------- Layout ---------- */
+/* ---------- Layout ----------
+   Game first: the board, then the bento, then the calm zone. Written for a
+   360px screen; the wider steps are at the end of each sheet. */
 
 .main {
     flex: 1;
     width: 100%;
     max-width: var(--width-page);
     margin: 0 auto;
-    padding: var(--space-14) var(--space-6) var(--space-16);
+    padding: var(--space-4) var(--space-4) var(--space-12);
 }
 
-/* ---------- Hero ---------- */
-
-.hero {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-10);
-    margin-bottom: var(--space-10);
-}
-
-.eyebrow {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    padding: var(--space-1-5) var(--space-3);
-    border-radius: var(--radius-sm);
-    background: var(--color-brand-soft);
-    color: var(--color-ink);
-    font-family: var(--font-mono);
-    font-size: var(--text-label);
-    font-weight: var(--weight-mono);
-    letter-spacing: var(--tracking-label);
-    text-transform: uppercase;
-}
-
-.eyebrowDot {
-    width: var(--size-dot);
-    height: var(--size-dot);
-    flex-shrink: 0;
-    border-radius: var(--radius-pill);
-    background: var(--color-brand-ink);
-}
-
-.hero h1 {
-    margin-top: var(--space-5);
-    color: var(--color-ink);
-    font-size: var(--text-display);
-}
-
-.heroText {
-    max-width: var(--width-copy);
-    margin-top: var(--space-4);
-    color: var(--color-ink-muted);
-    font-size: var(--text-lg);
-    line-height: var(--leading-body);
-}
-
-/* The board: with the number tiles, the only dark surface on the page. */
-.scoreCard {
-    position: relative;
-    min-width: var(--width-score-card);
-    padding: var(--space-7) var(--space-8);
-    overflow: hidden;
-    border-radius: var(--radius-lg);
-    background: var(--color-board);
-    color: var(--color-on-board);
-    text-align: center;
-}
-
-.scoreLabel {
-    display: block;
-    color: var(--color-on-board-muted);
-    font-family: var(--font-mono);
-    font-size: var(--text-label);
-    font-weight: var(--weight-mono);
-    letter-spacing: var(--tracking-label);
-    text-transform: uppercase;
-}
-
-.scoreCard strong {
-    display: block;
-    margin-top: var(--space-2);
-    font-family: var(--font-display);
-    font-size: var(--text-4xl);
-    font-weight: var(--weight-display);
-    line-height: var(--leading-flat);
-    font-variant-numeric: tabular-nums;
-}
-
-.scoreCard small {
-    display: block;
-    margin-top: var(--space-1-5);
-    color: var(--color-on-board-muted);
-    font-family: var(--font-mono);
-    font-size: var(--text-xs);
-    font-weight: var(--weight-mono);
-    /* Two even lines rather than one word left alone on the second. */
-    text-wrap: balance;
-}
-
-.dashboard {
-    display: grid;
-    grid-template-columns: 1.35fr 1fr;
-    gap: var(--space-5);
+/* Focus lands here after a successful retry; it's a landmark, not a control */
+.main:focus {
+    outline: none;
 }
 
 /* Page-level failure: the game config (and so the chain) couldn't be read */
@@ -113,7 +24,7 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-4) var(--space-6);
-    margin-bottom: var(--space-7);
+    margin-bottom: var(--space-4);
     border-color: var(--color-danger);
     background: var(--color-danger-soft);
 }
@@ -123,143 +34,44 @@
 }
 
 /* The space above a button comes from where it sits (see .formCard in
-   styles/shared.css): here, the profile card and its retry row. */
-.retryRow,
-.profileCard > .primaryButton {
-    margin-top: var(--space-5);
+   styles/shared.css): here, the row under a failed read. */
+.retryRow {
+    margin-top: var(--space-4);
 }
 
-/* Focus lands here after a successful retry; it's a landmark, not a control */
-.main:focus {
-    outline: none;
+.boardTail .txError {
+    margin-top: var(--space-4);
 }
 
-/* ---------- Profile ---------- */
+/* ---------- The calm zone: sending points, the admin's desk ---------- */
 
-.statusPill {
-    padding: var(--space-1) var(--space-2-5);
-    border-radius: var(--radius-sm);
-    font-family: var(--font-mono);
-    font-size: var(--text-label);
-    font-weight: var(--weight-mono);
-    letter-spacing: var(--tracking-label);
-    text-transform: uppercase;
-    white-space: nowrap;
+.desk {
+    margin-top: var(--space-10);
 }
 
-.statusPill.neutral {
-    background: var(--color-sunken);
+.deskTitle {
+    margin-bottom: var(--space-3);
     color: var(--color-ink-muted);
+    font-size: var(--text-lg);
 }
 
-.statusPill.success {
-    background: var(--color-success-soft);
-    color: var(--color-success);
-}
-
-.statusPill.warning {
-    background: var(--color-warning-soft);
-    color: var(--color-warning);
-}
-
-.identity {
-    display: flex;
-    align-items: center;
+.deskCards {
+    display: grid;
     gap: var(--space-3);
-    margin-top: var(--space-5);
-    padding: var(--space-3);
-    border: var(--line-thin) solid var(--color-line);
-    border-radius: var(--radius-md);
-    background: var(--color-page);
-    line-height: var(--leading-snug);
 }
 
-.identity strong {
-    display: block;
-    font-family: var(--font-mono);
-    font-size: var(--text-sm);
-    font-weight: var(--weight-strong);
-    font-variant-numeric: tabular-nums;
-}
-
-.identity span {
-    display: block;
-    margin-top: var(--space-0-5);
-    color: var(--color-ink-muted);
-    font-size: var(--text-md);
-}
-
-.profileInfo {
-    margin-top: var(--space-3-5);
-}
-
-.profileInfo div {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--space-3);
-    padding: var(--space-3) var(--space-0-5);
-    border-bottom: var(--line-thin) solid var(--color-line);
-    font-size: var(--text-md);
-}
-
-.profileInfo div:last-child {
-    border-bottom: none;
-}
-
-.profileInfo dt {
-    color: var(--color-ink-muted);
-}
-
-.profileInfo dd {
-    font-family: var(--font-mono);
-    font-size: var(--text-sm);
-    font-weight: var(--weight-mono);
-    font-variant-numeric: tabular-nums;
-    text-align: right;
-}
-
-@media (max-width: 860px) {
-    .hero {
-        flex-direction: column;
-        align-items: stretch;
-        gap: var(--space-7);
-    }
-
-    /* Compact row: label and caption on the left, score on the right */
-    .scoreCard {
-        display: grid;
-        grid-template-columns: 1fr auto;
-        grid-template-areas:
-            "label score"
-            "caption score";
-        align-items: center;
-        padding: var(--space-5) var(--space-6);
-        text-align: left;
-    }
-
-    .scoreLabel {
-        grid-area: label;
-    }
-
-    .scoreCard strong {
-        grid-area: score;
-        margin-top: 0;
-        font-size: var(--text-3xl);
-    }
-
-    .scoreCard small {
-        grid-area: caption;
-        margin-top: var(--space-0-5);
-    }
-
-    .dashboard {
-        grid-template-columns: 1fr;
-    }
-}
-
-@media (max-width: 520px) {
+@media (min-width: 768px) {
     .main {
-        padding: var(--space-9) var(--space-4) var(--space-12);
+        padding: var(--space-6) var(--space-6) var(--space-16);
+    }
+
+    .deskCards {
+        gap: var(--space-4);
+    }
+}
+
+@media (min-width: 1280px) {
+    .main {
+        padding-top: var(--space-8);
     }
 }

@@ -24,15 +24,25 @@ describe('HeaderComponent', () => {
     vi.restoreAllMocks();
   });
 
-  it('connects when the button is pressed', async () => {
-    const { onConnect } = renderHeader();
-    await userEvent.click(screen.getByRole('button', { name: 'Connect Wallet' }));
+  // Connecting is the board's step, the page's one primary action: a second
+  // connect button here would compete with it.
+  it('has no button without an account, with or without a wallet', () => {
+    renderHeader();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    delete window.ethereum;
+    renderHeader({ connecting: true });
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('asks the wallet again when the account button is pressed', async () => {
+    const { onConnect } = renderHeader({ address: ACCOUNT });
+    await userEvent.click(screen.getByRole('button', { name: /0x7099/ }));
     expect(onConnect).toHaveBeenCalledOnce();
   });
 
-  it('disables the button while the wallet prompt is open', () => {
-    renderHeader({ connecting: true });
-    expect(screen.getByRole('button', { name: /Connecting/ })).toBeDisabled();
+  it('disables the account button while the wallet prompt is open', () => {
+    renderHeader({ address: ACCOUNT, connecting: true });
+    expect(screen.getByRole('button', { name: /0x7099/ })).toBeDisabled();
   });
 
   it('shows a calm notice as status, not as an alert', () => {
@@ -44,8 +54,6 @@ describe('HeaderComponent', () => {
       'status',
     );
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    // The button is usable again.
-    expect(screen.getByRole('button', { name: 'Connect Wallet' })).toBeEnabled();
   });
 
   it('shows a failure as an alert', () => {
@@ -57,19 +65,10 @@ describe('HeaderComponent', () => {
     );
   });
 
-  // The missing-wallet message itself comes from useWallet; the integration
-  // test in useWallet.test.tsx covers it end to end.
-  it('still hands a click to the hook without a wallet', async () => {
-    delete window.ethereum;
-    const { onConnect } = renderHeader();
-    await userEvent.click(screen.getByRole('button', { name: 'No Wallet Found' }));
-    expect(onConnect).toHaveBeenCalledOnce();
-  });
-
   it("shows the app's network before the wallet reports one, without the green dot", () => {
     renderHeader();
-    const pill = screen.getByText(`Network: ${chainConfig.chain.name}`);
-    expect(pill).toBeInTheDocument();
+    const pill = screen.getByRole('status');
+    expect(pill).toHaveTextContent(`Network: ${chainConfig.chain.name}`);
     // The app's chain is what it reads from; the wallet hasn't confirmed it.
     expect(pill).not.toHaveClass('ok');
   });
@@ -83,18 +82,16 @@ describe('HeaderComponent', () => {
         switchNetwork: vi.fn(async () => {}),
       },
     });
-    const pill = screen.getByText('Network: unknown');
+    const pill = screen.getByRole('status');
+    expect(pill).toHaveTextContent('Network: unknown');
     expect(pill).not.toHaveClass('ok');
     expect(pill).not.toHaveClass('wrong');
-    expect(screen.queryByRole('region', { name: 'Wrong network' })).not.toBeInTheDocument();
   });
 
   it('announces the network label as status', () => {
     renderHeader();
-    expect(screen.getByText(`Network: ${chainConfig.chain.name}`)).toHaveAttribute(
-      'role',
-      'status',
-    );
+    // "Network:" stays in the text when a phone shows the name only.
+    expect(screen.getByRole('status').textContent).toBe(`Network: ${chainConfig.chain.name}`);
   });
 
   it("shows the wallet's network in text, marking a wrong one", () => {
@@ -106,11 +103,14 @@ describe('HeaderComponent', () => {
       switchNetwork: vi.fn(async () => {}),
     };
     renderHeader({ network });
-    expect(screen.getByText(/^Network:/)).toHaveTextContent('Network: Ethereum mainnet (wrong network)');
-    expect(screen.getByRole('region', { name: 'Wrong network' })).toBeInTheDocument();
+    const pill = screen.getByRole('status');
+    expect(pill).toHaveTextContent('Network: Ethereum mainnet (wrong network)');
+    expect(pill).toHaveClass('wrong');
+    // The notice and its Switch button are the page's (NetworkBanner).
+    expect(screen.queryByRole('region', { name: 'Wrong network' })).not.toBeInTheDocument();
   });
 
-  it('shows no banner on the right network', () => {
+  it('marks the network as confirmed once the wallet is on it', () => {
     renderHeader({
       network: {
         chainId: chainConfig.chainId,
@@ -121,8 +121,7 @@ describe('HeaderComponent', () => {
       },
     });
     // Confirmed by the wallet: the green dot.
-    expect(screen.getByText(`Network: ${chainConfig.chain.name}`)).toHaveClass('ok');
-    expect(screen.queryByRole('region', { name: 'Wrong network' })).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveClass('ok');
   });
 
   it('shows the connected account', () => {

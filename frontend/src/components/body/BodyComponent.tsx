@@ -3,32 +3,35 @@ import { isAddressEqual, type Address } from 'viem';
 import { anvil } from 'viem/chains';
 import { chainConfig } from '../../blockchain/chainConfig';
 import { registerPlayer } from '../../blockchain/contractFunctions';
+import type { WalletNotice } from '../../blockchain/errors';
 import { useGameConfig } from '../../hooks/useGameConfig';
 import { useLiveUpdates } from '../../hooks/useLiveUpdates';
+import type { NetworkState } from '../../hooks/useNetwork';
 import { usePlayerData } from '../../hooks/usePlayerData';
 import { writeKey } from '../../blockchain/pendingWrites';
 import { useTransaction } from '../../hooks/useTransaction';
-import { shortenAddress } from '../../utils/format';
 import { AdminComponent } from '../admin/AdminComponent';
+import { Rules, Standing } from '../bento/Bento';
+import { Board, IdleTiles } from '../board/Board';
 import { GameComponent } from '../game/GameComponent';
+import { NetworkBanner } from '../onboarding/NetworkBanner';
+import { NextStep } from '../onboarding/NextStep';
+import { onboardingStep } from '../onboarding/onboardingStep';
 import { RewardComponent } from '../reward/RewardComponent';
 import { TransferComponent } from '../transfer/TransferComponent';
-import { Avatar } from '../ui/Avatar';
-import { CardHeading } from '../ui/CardHeading';
 import { TxStatus } from '../ui/TxStatus';
-import { UserIcon } from '../ui/Icons';
 
 type BodyProps = {
   address?: Address;
+  // A wallet extension is in the page (hasWallet).
+  walletInstalled: boolean;
+  network: NetworkState;
+  connecting: boolean;
+  // Handles its own failures (useWallet), reporting them through the notice.
+  onConnect: () => Promise<void>;
+  // What the last connect attempt has to say; shown by the connect step.
+  walletNotice?: WalletNotice;
 };
-
-function formatLastPlayed(lastPlayed: bigint) {
-  if (lastPlayed === 0n) return 'Never';
-  return new Date(Number(lastPlayed) * 1000).toLocaleString([], {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  });
-}
 
 // Names the node so a developer knows what to start. Only the host: an RPC
 // URL can carry an API key in its path or query.
@@ -98,7 +101,11 @@ function ChainAlert({ error, retrying, onRetry }: ChainAlertProps) {
       {/* Keyed on the attempt: a retry that fails again mounts a new alert,
           which screen readers announce again. */}
       <div role='alert' key={error.attempt}>
-        <h2 id='chainAlert-title'>{title}</h2>
+        {/* Not a heading: it sits above the board, whose headline is the
+            page's first (h1). */}
+        <p id='chainAlert-title' className='signTitle'>
+          {title}
+        </p>
         <p className='txError'>{text}</p>
       </div>
       <RetryButton busy={retrying} onRetry={onRetry} />
@@ -106,7 +113,14 @@ function ChainAlert({ error, retrying, onRetry }: ChainAlertProps) {
   );
 }
 
-export function BodyComponent({ address }: BodyProps) {
+export function BodyComponent({
+  address,
+  walletInstalled,
+  network,
+  connecting,
+  onConnect,
+  walletNotice,
+}: BodyProps) {
   const {
     config,
     error: configError,
@@ -157,20 +171,35 @@ export function BodyComponent({ address }: BodyProps) {
     }
   }
 
-  const score = player?.score ?? 0n;
-  const registered = player?.registered ?? false;
-  const tshirtClaimed = player?.wonTshirt ?? false;
+  // Latched for this account (the component is keyed by it). A failed
+  // background read drops `player` for a while: a player seen registered
+  // keeps the game, with a guess or a result in it, instead of falling back
+  // to the steps.
+  const [seenRegistered, setSeenRegistered] = useState(false);
+  if (player?.registered && !seenRegistered) setSeenRegistered(true);
+  // Sending points appears with the first points and then stays, so it
+  // doesn't vanish, with its outcome, after sending them all.
+  const [hadPoints, setHadPoints] = useState(false);
+  if (player && player.score > 0n && !hadPoints) setHadPoints(true);
+
+  const step = onboardingStep({
+    walletInstalled,
+    address,
+    wrongChain: network.wrongChain,
+    player: player ?? (seenRegistered ? { registered: true } : undefined),
+  });
+  const playing = step === 'play';
+
   const isAdmin = Boolean(
     address && config && isAddressEqual(address, config.owner),
   );
-
-  const status = !address
-    ? { text: 'Not connected', tone: 'neutral' }
-    : !player
-      ? { text: 'Loading', tone: 'neutral' }
-      : registered
-        ? { text: 'Registered', tone: 'success' }
-        : { text: 'Not registered', tone: 'warning' };
+  // The calm zone, under the game. Sending points isn't offered on the way
+  // in, where the step's action is the only one. The owner's desk needs no
+  // registration and stays through every step once the account is known to
+  // be the owner: a step change (a wrong network, a failed read) must not
+  // drop a half-typed grant. Its button is in the secondary skin.
+  const showTransfer = playing && hadPoints;
+  const adminConfig = isAdmin ? config : undefined;
 
   async function handleRegister() {
     // Busy: the button is aria-disabled (not disabled) so it keeps focus.
@@ -188,30 +217,18 @@ export function BodyComponent({ address }: BodyProps) {
         />
       )}
 
-      <section className='hero'>
-        <div className='heroCopy'>
-          <p className='eyebrow'>
-            <span className='eyebrowDot' aria-hidden='true' />
-            On-chain daily game
-          </p>
-          <h1>
-            Guess. Earn. Redeem.
-          </h1>
-          <p className='heroText'>
-            Guess the number once a day to earn points, send points to other
-            members, and redeem {config?.tshirtCost.toString() ?? 'them'} for
-            an exclusive T-shirt.
-          </p>
-        </div>
+      {/* A registered player keeps the game in view on a wrong network; a new
+          one gets the same notice as the switch step, inside the board. */}
+      {playing && network.wrongChain && network.chainId !== undefined && (
+        <NetworkBanner
+          chainId={network.chainId}
+          switching={network.switching}
+          notice={network.notice}
+          onSwitch={network.switchNetwork}
+        />
+      )}
 
-        <div className='scoreCard'>
-          <span className='scoreLabel'>Your score</span>
-          <strong>{address && player ? score.toString() : '—'}</strong>
-          <small>{address ? 'points' : 'Connect a wallet to play'}</small>
-        </div>
-      </section>
-
-      <section className='dashboard'>
+      {playing ? (
         <GameComponent
           address={address}
           player={player}
@@ -219,103 +236,90 @@ export function BodyComponent({ address }: BodyProps) {
           winReward={config?.winReward}
           latestBlock={latestBlock}
           onPlayed={refresh}
+          handoffKey={network.wrongChain ? 'wrong-network' : 'play'}
         />
-
-        <div className='card profileCard'>
-          <CardHeading
-            icon={<UserIcon />}
-            label='PLAYER'
-            title='Your Profile'
-            aside={
-              <span className={`statusPill ${status.tone}`}>{status.text}</span>
-            }
+      ) : (
+        <Board title='Play today' words={['PLAY', 'TODAY']} label='Daily game' tiles={<IdleTiles />}>
+          <NextStep
+            step={step}
+            connecting={connecting}
+            onConnect={onConnect}
+            walletNotice={walletNotice}
+            network={network}
+            registering={registerTx.pending}
+            canRegister={registerTx.canRun}
+            registerDescription={registerTx.sendDescription}
+            loadFailed={Boolean(playerError)}
+            onRegister={() => void handleRegister()}
           />
+        </Board>
+      )}
 
-          {address ? (
-            <div className='identity'>
-              <Avatar address={address} size={44} />
-              <div>
-                <strong title={address}>{shortenAddress(address)}</strong>
-                <span>{isAdmin ? 'Contract admin' : 'Connected wallet'}</span>
+      {/* Under the board in every step, so the register outcome (which takes
+          focus as its button goes away) stays the same element when the
+          steps give way to the game. */}
+      <div className='boardTail'>
+        <TxStatus
+          state={registerTx.status}
+          onCheckAgain={() => void registerTx.checkAgain({ onSettled: () => refresh() })}
+          checking={registerTx.checking}
+          pausedHintId={registerTx.pausedHintId}
+          success="You're registered. Pick a number to play."
+        />
+        {playerError && (
+          <>
+            <p className='txError'>Could not load player data: {playerError}</p>
+            {/* Nothing refetches a failed read by itself (no polling or
+                refetch on focus). With the config failing too, the
+                page-level Retry above covers this read. */}
+            {!configError && (
+              <div className='retryRow'>
+                <RetryButton
+                  busy={playerRetrying}
+                  onRetry={() => void handlePlayerRetry()}
+                />
               </div>
-            </div>
-          ) : (
-            <p className='txHint'>Connect your wallet to see your profile.</p>
-          )}
-
-          <dl className='profileInfo'>
-            <div>
-              <dt>Score</dt>
-              <dd>{score.toString()} points</dd>
-            </div>
-            <div>
-              <dt>T-shirt</dt>
-              <dd>{tshirtClaimed ? 'Claimed' : 'Not claimed'}</dd>
-            </div>
-            <div>
-              <dt>Last played</dt>
-              <dd>{player ? formatLastPlayed(player.lastPlayed) : '—'}</dd>
-            </div>
-          </dl>
-
-          {address && player && !registered && (
-            <button
-              className='primaryButton fullWidth'
-              aria-disabled={!registerTx.canRun || undefined}
-              aria-describedby={registerTx.sendDescription}
-              onClick={handleRegister}
-            >
-              {registerTx.pending && <span className='spinner' aria-hidden='true' />}
-              {registerTx.pending ? 'Registering...' : 'Register to play'}
-            </button>
-          )}
-
-          <TxStatus
-            state={registerTx.status}
-            onCheckAgain={() => void registerTx.checkAgain({ onSettled: () => refresh() })}
-            checking={registerTx.checking}
-            pausedHintId={registerTx.pausedHintId}
-            success="You're registered. Pick a number to play."
-          />
-          {playerError && (
-            <>
-              <p className='txError'>Could not load player data: {playerError}</p>
-              {/* Nothing refetches a failed read by itself (no polling or
-                  refetch on focus). With the config failing too, the
-                  page-level Retry above covers this read. */}
-              {!configError && (
-                <div className='retryRow'>
-                  <RetryButton
-                    busy={playerRetrying}
-                    onRetry={() => void handlePlayerRetry()}
-                  />
-                </div>
-              )}
-            </>
-          )}
-        </div>
-
-        <TransferComponent
-          address={address}
-          player={player}
-          onTransferred={refresh}
-        />
-
-        <RewardComponent
-          address={address}
-          player={player}
-          tshirtCost={config?.tshirtCost}
-          onPurchased={refresh}
-        />
-
-        {isAdmin && config && (
-          <AdminComponent
-            account={address}
-            onGiven={refresh}
-            maxGrant={config.maxAdminGrant}
-          />
+            )}
+          </>
         )}
-      </section>
+      </div>
+
+      {player?.registered ? (
+        <Standing player={player}>
+          <RewardComponent
+            address={address}
+            player={player}
+            tshirtCost={config?.tshirtCost}
+            onPurchased={refresh}
+          />
+        </Standing>
+      ) : (
+        <Rules config={config} />
+      )}
+
+      {(showTransfer || adminConfig) && (
+        <section className='desk' aria-labelledby='desk-title'>
+          <h2 id='desk-title' className='deskTitle'>
+            Points desk
+          </h2>
+          <div className='deskCards'>
+            {showTransfer && (
+              <TransferComponent
+                address={address}
+                player={player}
+                onTransferred={refresh}
+              />
+            )}
+            {adminConfig && (
+              <AdminComponent
+                account={address}
+                onGiven={refresh}
+                maxGrant={adminConfig.maxAdminGrant}
+              />
+            )}
+          </div>
+        </section>
+      )}
     </main>
   );
 }

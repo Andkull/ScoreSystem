@@ -1,38 +1,27 @@
 /* Imported from styles/index.css, which fixes the cascade order. Do not import from TSX. */
 
-/* ---------- Game ---------- */
-
-/* The one card icon in the signature colour. */
-.gameCard .cardIcon {
-    background: var(--color-brand);
-    color: var(--color-on-brand);
-}
-
-.gameControls {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-4);
-    margin-top: var(--space-6);
-}
+/* ---------- Game ----------
+   The tiles sit on the board's face; the words and the button in its console
+   (components/board/Board.css). */
 
 .numberButtons {
-    display: flex;
-    gap: var(--space-3);
+    container-type: inline-size;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-2);
 }
 
-/* Flap tiles: with the score card, the only dark surfaces on the page. */
+/* Flap tiles, oversized: the thing to press, three across at any width.
+   Square on a phone; as tall as the headline beside them from 768px. */
 .numberButtons button {
     position: relative;
-    width: var(--size-tile);
-    height: var(--size-tile);
+    aspect-ratio: 1 / 1;
     border: none;
     border-radius: var(--radius-md);
     background: var(--color-board-tile);
     color: var(--color-on-board);
     font-family: var(--font-display);
-    font-size: var(--text-3xl);
+    font-size: 20cqi;
     font-weight: var(--weight-display);
     line-height: var(--leading-flat);
     font-variant-numeric: tabular-nums;
@@ -57,17 +46,10 @@
     color: var(--color-brand);
 }
 
+/* Can't be pressed: the numeral dims, the tile stays a tile on the board
+   (7.0:1 on it, though a disabled control needs none). */
 .numberButtons button:disabled {
-    background: var(--color-sunken);
-    color: var(--color-ink-muted);
-}
-
-/* A tile that can't be pressed is still a flap: the split stays, drawn in
-   the line colour. Not on the picked tile: while its guess is sent it keeps
-   the board-coloured split, so the player's pick doesn't change under them
-   (and a grey line through the numeral on orange reads as crossed out). */
-.numberButtons button:disabled:not(.selected)::after {
-    border-top-color: var(--color-line-strong);
+    color: var(--color-on-board-muted);
 }
 
 /* After :disabled on purpose: the picked tile stays orange while the guess
@@ -88,8 +70,22 @@
     outline-color: var(--color-on-brand);
 }
 
-.gameControls .playButton {
-    min-width: var(--width-button);
+/* On a phone the button comes straight under the tiles, the explanation
+   after it, so the whole play fits the first screen. */
+.gameConsole {
+    display: grid;
+    gap: var(--space-4);
+}
+
+.gameConsole .playButton {
+    order: -1;
+    width: 100%;
+}
+
+.gameConsole .description {
+    max-width: var(--width-copy);
+    margin-top: 0;
+    text-wrap: pretty;
 }
 
 .gameResult {
@@ -137,17 +133,23 @@
     color: var(--color-ink);
 }
 
-@media (max-width: 520px) {
-    .gameControls .playButton {
-        width: 100%;
-    }
-
-    .numberButtons {
-        width: 100%;
-    }
-
+@media (min-width: 768px) {
     .numberButtons button {
-        flex: 1;
+        aspect-ratio: auto;
+        min-height: 0;
+    }
+
+    /* Words on the left, the button on the right, in reading order. */
+    .gameConsole {
+        grid-template-columns: 1fr auto;
+        align-items: center;
+        column-gap: var(--space-8);
+    }
+
+    .gameConsole .playButton {
+        order: 0;
         width: auto;
+        /* Wide enough that its label can change in place. */
+        min-width: var(--width-button);
     }
 }

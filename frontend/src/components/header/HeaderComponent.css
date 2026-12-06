@@ -2,23 +2,24 @@
 
 /* ---------- Header ---------- */
 
+/* Not sticky: on a phone the board, not the header, owns the first screen. */
 .header {
-    position: sticky;
-    top: 0;
-    z-index: 10;
     border-bottom: var(--line-thick) solid var(--color-ink);
     background: var(--color-page);
 }
 
 .headerInner {
     max-width: var(--width-page);
-    height: var(--size-header);
+    min-height: var(--size-header);
     margin: 0 auto;
-    padding: 0 var(--space-6);
+    padding: var(--space-2-5) var(--space-4);
     display: flex;
+    /* One row; a long network name ("Ethereum mainnet") on a phone takes the
+       actions to a second row rather than widening the page. */
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: var(--space-5);
+    gap: var(--space-2);
 }
 
 .logo {
@@ -52,37 +53,16 @@
     text-transform: uppercase;
 }
 
-.logoSubtitle {
-    display: block;
-    margin-top: var(--space-0-5);
-    color: var(--color-ink-subtle);
-    font-family: var(--font-mono);
-    font-size: var(--text-label);
-    font-weight: var(--weight-mono);
-    letter-spacing: var(--tracking-label);
-    text-transform: uppercase;
-}
-
 /* A secondary button: its skin is in styles/shared.css. */
 .walletButton {
     white-space: nowrap;
-}
-
-.walletButton.connected {
-    padding-left: var(--space-2);
-    padding-right: var(--space-3-5);
-}
-
-.walletButton.noWallet {
-    border-color: var(--color-line-strong);
-    color: var(--color-ink-muted);
 }
 
 /* Connect outcome under the wallet button, aligned with it */
 .headerNotice {
     max-width: var(--width-page);
     margin: 0 auto;
-    padding: 0 var(--space-6) var(--space-3);
+    padding: 0 var(--space-4) var(--space-3);
     text-align: right;
 }
 
@@ -102,8 +82,9 @@
 .headerActions {
     display: flex;
     align-items: center;
-    gap: var(--space-2-5);
+    gap: var(--space-2);
     min-width: 0;
+    margin-left: auto;
 }
 
 /* The wallet's network, always in words; the dot only repeats it */
@@ -143,45 +124,65 @@
     color: var(--color-danger);
 }
 
-.networkPill:focus {
-    outline: none;
+/* A phone gets one row: the wordmark without its mark, the network by name
+   only and the account as its avatar. The words left out stay for screen
+   readers. */
+.logoMark {
+    display: none;
 }
 
-/* The network label takes focus after a successful network switch */
-.networkPill:focus-visible {
-    outline: var(--focus-width) solid var(--color-focus);
-    outline-offset: var(--focus-offset);
+.networkPillSuffix {
+    display: none;
 }
 
-@media (max-width: 520px) {
-    .networkPillSuffix {
-        display: none;
-    }
+.networkPillPrefix,
+.walletAddress {
+    position: absolute;
+    width: var(--line-thin);
+    height: var(--line-thin);
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
 
+/* .headerActions in front: the button's skin (styles/shared.css) comes later
+   in the cascade. */
+.headerActions .walletButton {
+    padding: var(--space-2);
+}
+
+@media (min-width: 768px) {
     .headerInner {
-        padding: 0 var(--space-4);
+        padding: var(--space-2-5) var(--space-6);
+        gap: var(--space-5);
     }
 
-    .logoSubtitle {
-        display: none;
-    }
-}
-
-/* Narrow screens: the network stays visible, on its own row if need be.
-   After the 520px block, so its padding shorthand doesn't undo this. */
-@media (max-width: 560px) {
-    .headerInner {
-        height: auto;
-        min-height: var(--size-header);
-        padding-top: var(--space-2-5);
-        padding-bottom: var(--space-2-5);
-        flex-wrap: wrap;
-        gap: var(--space-2-5);
+    .headerNotice {
+        padding: 0 var(--space-6) var(--space-3);
     }
 
     .headerActions {
-        flex-wrap: wrap;
-        justify-content: flex-end;
-        margin-left: auto;
+        gap: var(--space-2-5);
+    }
+
+    .logoMark {
+        display: grid;
+    }
+
+    .networkPillSuffix {
+        display: inline;
+    }
+
+    .networkPillPrefix,
+    .walletAddress {
+        position: static;
+        width: auto;
+        height: auto;
+        overflow: visible;
+        clip-path: none;
+    }
+
+    .headerActions .walletButton {
+        padding: var(--space-2) var(--space-3-5) var(--space-2) var(--space-2);
     }
 }

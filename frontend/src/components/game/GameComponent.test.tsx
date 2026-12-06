@@ -40,6 +40,7 @@ import {
   TX_HASH,
   WAITING,
 } from '../../test/tx';
+import { WriteGateContext } from '../../hooks/writeGate';
 import { GameComponent } from './GameComponent';
 
 vi.mock('../../blockchain/contractFunctions', () => ({
@@ -168,6 +169,12 @@ const txRegion = () =>
 const commitRegion = () =>
   screen.getAllByRole('status').find((el) => !el.closest('.txStatus'))!;
 
+// The still tile row (decoration, so not in the accessibility tree).
+const stillTiles = () =>
+  [...document.querySelectorAll('.idleTiles span')].map((tile) => tile.textContent);
+const litTiles = () =>
+  [...document.querySelectorAll('.idleTiles span.lit')].map((tile) => tile.textContent);
+
 const numberButton = (n: number) => screen.getByRole('button', { name: String(n) });
 const lockInButton = () => screen.getByRole('button', { name: /lock in guess|locking in/i });
 const revealButton = () => screen.getByRole('button', { name: /reveal guess|revealing/i });
@@ -186,22 +193,20 @@ describe('GameComponent', () => {
   });
 
   describe('before playing', () => {
-    it('asks to connect a wallet and disables the game without one', () => {
-      renderGame({ address: undefined, player: undefined });
-      expect(screen.getByText('Connect your wallet to play.')).toBeInTheDocument();
+    // The steps before the first guess (connect, register) are the page's
+    // (NextStep); the game only shows for a registered player. It still
+    // holds back if it is ever shown without one.
+    it('lets nothing be sent while the player is not known', () => {
+      renderGame({ player: undefined });
       expect(numberButton(1)).toBeDisabled();
       expect(lockInButton()).toBeDisabled();
-    });
-
-    it('asks an unregistered player to register first', () => {
-      renderGame({ player: player({ registered: false }) });
-      expect(screen.getByText('Register in your profile to play.')).toBeInTheDocument();
-      expect(numberButton(2)).toBeDisabled();
+      expect(screen.queryByText(/connect your wallet|register in your profile/i)).not.toBeInTheDocument();
     });
 
     it('needs a number before Lock in guess is enabled', async () => {
       const { user } = renderGame();
       expect(screen.getByText('Ready to play')).toBeInTheDocument();
+      expect(screen.getByText(`${DESCRIPTION} Guess correctly and earn 7 points.`)).toBeInTheDocument();
       // Where the guess is kept is said once it is locked in, not here.
       expect(screen.queryByText(/saved here|forfeit/)).not.toBeInTheDocument();
       // The card's status area is there before anything goes wrong, so a
@@ -250,6 +255,98 @@ describe('GameComponent', () => {
     });
   });
 
+  describe('the board headline', () => {
+    const headline = () => screen.getByRole('heading', { level: 1 });
+    const flaps = () =>
+      [...document.querySelectorAll('.flapWord')].map((word) => word.textContent?.trim());
+
+    it('asks for a pick when the game is ready', () => {
+      renderGame();
+      expect(headline()).toHaveAccessibleName('Pick one');
+      expect(flaps()).toEqual(['PICK', 'ONE']);
+    });
+
+    it('becomes a clock during the cooldown, under a title that holds still', () => {
+      renderGame({
+        player: player({
+          lastPlayed: NOW_SECONDS - 60n,
+          nextPlayAt: NOW_SECONDS - 60n + ONE_DAY,
+        }),
+      });
+      expect(headline()).toHaveAccessibleName('Next play');
+      expect(flaps()).toEqual(['23H', '59M']);
+    });
+
+    it('says the guess is in while it waits to be revealed', () => {
+      const hash = seedSecret(2n);
+      renderGame({ player: committedPlayer(hash), latestBlock: COMMIT_BLOCK });
+      expect(headline()).toHaveAccessibleName('All in');
+      expect(flaps()).toEqual(['ALL', 'IN']);
+    });
+
+    it('lights the locked-in tile beside it, the other two blank, through the reveal', async () => {
+      const hash = seedSecret(2n);
+      const tx = controlledWrite<typeof LOSS>();
+      vi.mocked(revealGuess).mockImplementation(tx.impl);
+      const { user } = renderGame({ player: committedPlayer(hash), latestBlock: COMMIT_BLOCK });
+      expect(stillTiles()).toEqual(['', '2', '']);
+      expect(litTiles()).toEqual(['2']);
+      expect(document.querySelector('.idleTiles')).toHaveAttribute('aria-hidden', 'true');
+
+      // While the reveal is sent, and with the result up during the cooldown.
+      await user.click(revealButton());
+      expect(litTiles()).toEqual(['2']);
+      tx.resolve(LOSS);
+      await screen.findByText('You guessed 2, the number was 3.');
+      expect(litTiles()).toEqual(['2']);
+    });
+
+    it('rests on the result during the cooldown: no dead button, focus on the outcome', async () => {
+      const hash = seedSecret(2n);
+      vi.mocked(revealGuess).mockImplementation(async () => {
+        forgetCommitSecret(appSecretScope(ADDRESS), hash);
+        return WIN;
+      });
+      // The refresh after the reveal: the commit is gone, the cooldown runs.
+      const onPlayed = vi.fn(async () => {
+        view.rerender({
+          player: player({ lastPlayed: NOW_SECONDS - 60n, nextPlayAt: NOW_SECONDS - 60n + ONE_DAY }),
+        });
+      });
+      const view = renderGame({ onPlayed, player: committedPlayer(hash), latestBlock: COMMIT_BLOCK });
+
+      await view.user.click(revealButton());
+
+      const outcome = await screen.findByText('You won! +7 points');
+      expect(headline()).toHaveAccessibleName('You won');
+      expect(screen.queryByRole('button')).not.toBeInTheDocument();
+      // The headline is the result, so the chip says when the next play is.
+      expect(screen.getByText(/^Next play in 23h 59m/)).toHaveClass('boardChip');
+      expectOutcomeFocused(outcome);
+    });
+
+    it('holds while a write is sent, then lands on the result', async () => {
+      const hash = seedSecret(2n);
+      const tx = controlledWrite<typeof LOSS>();
+      vi.mocked(revealGuess).mockImplementation(tx.impl);
+      const { user } = renderGame({ player: committedPlayer(hash), latestBlock: COMMIT_BLOCK });
+
+      await user.click(revealButton());
+      expect(flaps()).toEqual(['HOLD', 'TIGHT']);
+
+      tx.resolve(LOSS);
+      expect(await screen.findByText('You guessed 2, the number was 3.')).toBeInTheDocument();
+      expect(headline()).toHaveAccessibleName('No luck');
+      expect(flaps()).toEqual(['NO', 'LUCK']);
+    });
+
+    it('says so when the reveal window has passed', () => {
+      const hash = seedSecret(2n);
+      renderGame({ player: committedPlayer(hash, { commitExpired: true }), latestBlock: COMMIT_BLOCK });
+      expect(flaps()).toEqual(['TOO', 'LATE']);
+    });
+  });
+
   describe('cooldown', () => {
     it('counts down to the contract nextPlayAt and blocks play', () => {
       renderGame({
@@ -258,9 +355,41 @@ describe('GameComponent', () => {
           nextPlayAt: NOW_SECONDS - 60n + ONE_DAY,
         }),
       });
-      expect(screen.getByText('Next play in 23h 59m 0s')).toBeInTheDocument();
-      expect(numberButton(3)).toBeDisabled();
-      expect(lockInButton()).toBeDisabled();
+      // The flaps are the clock, under their label; no chip repeats them.
+      expect(screen.getByText('Next play in')).toHaveClass('boardLabel');
+      expect(document.querySelector('.boardChip')).not.toBeInTheDocument();
+      // One line instead of the how-to, and nothing dead to press.
+      expect(
+        screen.getByText('You can play again in 23h 59m 0s. A right guess pays 7 points.'),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(DESCRIPTION, { exact: false })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button')).not.toBeInTheDocument();
+      expect(stillTiles()).toEqual(['1', '2', '3']);
+    });
+
+    it('leaves the reward out of the cooldown line until it is read', () => {
+      renderGame({
+        player: player({ lastPlayed: NOW_SECONDS - 60n, nextPlayAt: NOW_SECONDS - 60n + ONE_DAY }),
+        winReward: undefined,
+      });
+      expect(screen.getByText('You can play again in 23h 59m 0s.')).toBeInTheDocument();
+    });
+
+    it('brings the tiles and the button back when the cooldown runs out', () => {
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+      vi.setSystemTime(Number(NOW_SECONDS) * 1000);
+      renderGame({
+        player: player({ lastPlayed: NOW_SECONDS - ONE_DAY + 2n, nextPlayAt: NOW_SECONDS + 2n }),
+      });
+      expect(queryLockIn()).not.toBeInTheDocument();
+
+      act(() => {
+        vi.advanceTimersByTime(3_000);
+      });
+
+      expect(numberButton(1)).toBeEnabled();
+      expect(lockInButton()).toBeInTheDocument();
+      expect(screen.getByText('Ready to play')).toHaveClass('boardChip', 'ready');
     });
 
     it('is ready again exactly when the cooldown ends', () => {
@@ -279,8 +408,55 @@ describe('GameComponent', () => {
           nextPlayAt: NOW_SECONDS + 3_600n,
         }),
       });
-      expect(screen.getByText('Next play in 1h 0m 0s')).toBeInTheDocument();
-      expect(numberButton(1)).toBeDisabled();
+      expect(screen.getByText('You can play again in 1h 0m 0s.', { exact: false })).toBeInTheDocument();
+      expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    });
+
+    it('says play is paused, not ready, while the wallet is on the wrong network', () => {
+      render(
+        <WriteGateContext value={{ blocked: true, reasonId: 'why' }}>
+          <GameComponent
+            address={ADDRESS}
+            player={player(cooldownOver)}
+            cooldownTime={ONE_DAY}
+            winReward={WIN_REWARD}
+            onPlayed={async () => {}}
+          />
+        </WriteGateContext>,
+      );
+      expect(screen.getByText('Paused: wrong network')).not.toHaveClass('ready');
+      expect(screen.queryByText('Ready to play')).not.toBeInTheDocument();
+    });
+
+    it('says a guess waiting to be revealed is paused too', () => {
+      const hash = seedSecret(2n);
+      render(
+        <WriteGateContext value={{ blocked: true, reasonId: 'why' }}>
+          <GameComponent
+            address={ADDRESS}
+            player={committedPlayer(hash)}
+            latestBlock={COMMIT_BLOCK}
+            cooldownTime={ONE_DAY}
+            winReward={WIN_REWARD}
+            onPlayed={async () => {}}
+          />
+        </WriteGateContext>,
+      );
+      expect(screen.getByText('Paused: wrong network')).toBeInTheDocument();
+      expect(screen.queryByText('Reveal pending')).not.toBeInTheDocument();
+    });
+
+    it("doesn't say ready while a guess is on its way", async () => {
+      const tx = controlledWrite<Hex>();
+      vi.mocked(commitGuess).mockImplementation(tx.impl);
+      const { user } = renderGame({ player: player(cooldownOver) });
+      expect(screen.getByText('Ready to play')).toBeInTheDocument();
+
+      await user.click(numberButton(2));
+      await user.click(lockInButton());
+
+      expect(screen.queryByText('Ready to play')).not.toBeInTheDocument();
+      expect(document.querySelector('.boardChip')).not.toBeInTheDocument();
     });
 
     it('lets a returning player play before the config loads', () => {
@@ -632,9 +808,10 @@ describe('GameComponent', () => {
         latestBlock: COMMIT_BLOCK,
         winReward: 1n,
       });
-      expect(
-        screen.getByText(`${DESCRIPTION} Guess correctly and earn 1 point.`),
-      ).toBeInTheDocument();
+      // With a guess in, the console leads with where it is kept, not with
+      // how to pick one.
+      expect(screen.getByText(NO_COUNT_HINT(2))).toHaveClass('description');
+      expect(screen.queryByText(DESCRIPTION, { exact: false })).not.toBeInTheDocument();
       await user.click(revealButton());
       expect(await screen.findByText('You won! +1 point')).toBeInTheDocument();
     });

@@ -80,7 +80,7 @@ export function AdminComponent({ account, onGiven, maxGrant }: AdminProps) {
   }
 
   return (
-    <form className='card formCard adminCard' onSubmit={handleGive}>
+    <form className='card formCard' onSubmit={handleGive}>
       <CardHeading
         icon={<ShieldIcon />}
         label='ADMIN'
@@ -93,7 +93,8 @@ export function AdminComponent({ account, onGiven, maxGrant }: AdminProps) {
         points at a time. Only you, the contract admin, can see this panel.
       </p>
 
-      <div className='adminFields'>
+      {/* Address, amount and button on one row from 768px (.deskFields). */}
+      <div className='deskFields'>
         <div>
           <label htmlFor='adminMember'>Member address</label>
           <input
@@ -116,16 +117,18 @@ export function AdminComponent({ account, onGiven, maxGrant }: AdminProps) {
               giveTx.reset();
             }}
           />
-          {memberError && (
-            <p id='adminMember-error' className='txError fieldMessage'>
-              {memberError}
-            </p>
-          )}
-          {memberOk && (
-            <p id='adminMember-ok' className='fieldOk fieldMessage'>
-              Registered member, {memberData.score.toString()} points
-            </p>
-          )}
+          <div>
+            {memberError && (
+              <p id='adminMember-error' className='txError fieldMessage'>
+                {memberError}
+              </p>
+            )}
+            {memberOk && (
+              <p id='adminMember-ok' className='fieldOk fieldMessage'>
+                Registered member, {memberData.score.toString()} points
+              </p>
+            )}
+          </div>
         </div>
 
         <div>
@@ -136,7 +139,7 @@ export function AdminComponent({ account, onGiven, maxGrant }: AdminProps) {
             min='1'
             max={maxGrant.toString()}
             step='1'
-            placeholder='Amount of points'
+            placeholder='Points'
             aria-invalid={amountError ? true : undefined}
             aria-describedby={amountError ? 'adminAmount-error' : undefined}
             value={amountInput}
@@ -145,24 +148,27 @@ export function AdminComponent({ account, onGiven, maxGrant }: AdminProps) {
               giveTx.reset();
             }}
           />
-          {amountError && (
-            <p id='adminAmount-error' className='txError fieldMessage'>
-              {amountError}
-            </p>
-          )}
+          <div>
+            {amountError && (
+              <p id='adminAmount-error' className='txError fieldMessage'>
+                {amountError}
+              </p>
+            )}
+          </div>
         </div>
-      </div>
 
-      <button
-        type='submit'
-        className='primaryButton'
-        disabled={!formValid}
-        aria-disabled={busy || undefined}
-        aria-describedby={giveTx.sendDescription}
-      >
-        {giveTx.pending && <span className='spinner' aria-hidden='true' />}
-        {giveTx.pending ? 'Giving...' : 'Give Points'}
-      </button>
+        <button
+          type='submit'
+          // The calm zone's utility: the orange stays with the game's action.
+          className='secondaryButton'
+          disabled={!formValid}
+          aria-disabled={busy || undefined}
+          aria-describedby={giveTx.sendDescription}
+        >
+          {giveTx.pending && <span className='spinner' aria-hidden='true' />}
+          {giveTx.pending ? 'Giving...' : 'Give Points'}
+        </button>
+      </div>
 
       <TxStatus
         state={giveTx.status}

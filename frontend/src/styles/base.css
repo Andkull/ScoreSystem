@@ -36,9 +36,11 @@ body {
     min-height: 100vh;
 }
 
-/* Headings are signage: condensed, uppercase, tight. */
+/* Headings are signage: condensed, uppercase, tight. .signTitle is the same
+   lettering for a title that can't be a heading (a notice above the h1). */
 h1,
-h2 {
+h2,
+.signTitle {
     font-family: var(--font-display);
     line-height: var(--leading-tight);
     letter-spacing: var(--tracking-display);
@@ -49,7 +51,8 @@ h1 {
     font-weight: var(--weight-display);
 }
 
-h2 {
+h2,
+.signTitle {
     font-weight: var(--weight-strong);
 }
 

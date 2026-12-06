@@ -39,6 +39,10 @@ export function RewardComponent({
   // disabled, so keyboard focus stays on the button; `disabled` is for
   // invalid input only.
   const busy = !buyTx.canRun;
+  // No button for what can't be done: below the cost the card shows progress
+  // only, and once owned the card's title and tick say so. It stays while its own write is in flight or
+  // unconfirmed, so focus and the status keep their place.
+  const showButton = eligible || buyTx.pending || buyTx.status.phase === 'unconfirmed';
 
   async function handleBuy() {
     if (!eligible || busy) return;
@@ -50,13 +54,13 @@ export function RewardComponent({
       <CardHeading
         icon={owned ? <CheckIcon /> : <ShirtIcon />}
         label='REWARD'
-        title={owned ? 'T-shirt claimed' : 'Win a T-shirt'}
+        title={owned ? 'T-shirt claimed' : 'Claim a T-shirt'}
       />
 
       <p className='description'>
         {owned
-          ? 'The exclusive T-shirt is yours. Thanks for playing!'
-          : `Redeem ${costText} points for your exclusive T-shirt.`}
+          ? 'The T-shirt is yours. Thanks for playing!'
+          : `Claim the T-shirt for ${costText} points.`}
       </p>
 
       {registered && !owned && tshirtCost !== undefined && (
@@ -68,7 +72,7 @@ export function RewardComponent({
             <span>
               {pointsNeeded > 0n
                 ? `${pointsNeeded.toString()} to go`
-                : 'Ready to redeem'}
+                : 'Ready to claim'}
             </span>
           </div>
           <div
@@ -83,10 +87,6 @@ export function RewardComponent({
         </div>
       )}
 
-      {!address && <p className='txHint'>Connect your wallet to redeem.</p>}
-      {address && player && !registered && (
-        <p className='txHint'>Register in your profile to redeem.</p>
-      )}
       <TxStatus
         state={buyTx.status}
         onCheckAgain={() => void buyTx.checkAgain({ onSettled: onPurchased })}
@@ -95,21 +95,21 @@ export function RewardComponent({
         success={`T-shirt claimed! ${costText} points spent.`}
       />
 
-      <div className='rewardBottom'>
-        <span>
-          Cost <strong>{costText}</strong> points
-        </span>
-        <button
-          className={owned ? 'secondaryButton' : 'primaryButton'}
-          disabled={!eligible}
-          aria-disabled={busy || undefined}
-          aria-describedby={buyTx.sendDescription}
-          onClick={handleBuy}
-        >
-          {buyTx.pending && <span className='spinner' aria-hidden='true' />}
-          {buyTx.pending ? 'Buying...' : owned ? 'Claimed' : 'Buy T-shirt'}
-        </button>
-      </div>
+      {showButton && (
+        <div className='rewardBottom'>
+          <button
+            className='primaryButton'
+            disabled={!eligible}
+            aria-disabled={busy || undefined}
+            aria-describedby={buyTx.sendDescription}
+            onClick={handleBuy}
+          >
+            {buyTx.pending && <span className='spinner' aria-hidden='true' />}
+            {buyTx.pending ? 'Claiming...' : 'Claim T-shirt'}
+          </button>
+        </div>
+      )}
+
     </div>
   );
 }

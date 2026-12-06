@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { use, useMemo, useRef, useState } from 'react';
 import { zeroHash, type Address, type Hex } from 'viem';
 import {
   commitGuess,
@@ -12,9 +12,12 @@ import { appSecretScope, findCommitSecret } from '../../blockchain/commitSecrets
 import { useNow } from '../../hooks/useNow';
 import { writeKey } from '../../blockchain/pendingWrites';
 import { useTransaction } from '../../hooks/useTransaction';
-import { CardHeading } from '../ui/CardHeading';
+import { WriteGateContext } from '../../hooks/writeGate';
+import { clockWords, formatCooldown, formatDuration } from '../../utils/format';
+import { Board, IdleTiles } from '../board/Board';
+import { useHandoffTarget } from '../onboarding/stepFocus';
 import { TxStatus } from '../ui/TxStatus';
-import { CheckIcon, ClockIcon, CrossIcon, DiceIcon } from '../ui/Icons';
+import { CheckIcon, ClockIcon, CrossIcon } from '../ui/Icons';
 
 type GameProps = {
   address?: Address;
@@ -25,32 +28,25 @@ type GameProps = {
   // the reveal window countdown. Undefined until read.
   latestBlock?: bigint;
   onPlayed: () => Promise<void>;
+  // Changes when something above the game that could hold focus goes away
+  // (the wrong-network notice), so the headline can take that focus.
+  handoffKey?: string;
 };
 
 const GUESSES = [1n, 2n, 3n];
 
-function formatDuration(totalSeconds: number) {
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  return hours > 0
-    ? `${hours}h ${minutes}m ${seconds}s`
-    : `${minutes}m ${seconds}s`;
-}
+type Headline = { title: string; words: [string, string] };
+
+// The headlines that don't depend on a result or the clock.
+const STILL_HEADLINES: Record<'sending' | 'allIn' | 'late' | 'pick', Headline> = {
+  sending: { title: 'Hold tight', words: ['HOLD', 'TIGHT'] },
+  allIn: { title: 'All in', words: ['ALL', 'IN'] },
+  late: { title: 'Too late', words: ['TOO', 'LATE'] },
+  pick: { title: 'Pick one', words: ['PICK', 'ONE'] },
+};
 
 function pointsLabel(amount: bigint) {
   return `${amount.toString()} ${amount === 1n ? 'point' : 'points'}`;
-}
-
-// Undefined until the config loads: a bare "Cooldown" chip would read as
-// "you're on cooldown", so the badge is left out instead.
-function formatCooldown(cooldownTime?: bigint) {
-  if (cooldownTime === undefined) return undefined;
-  if (cooldownTime === 0n) return 'No cooldown';
-  const seconds = Number(cooldownTime);
-  return seconds % 3600 === 0
-    ? `${seconds / 3600}h cooldown`
-    : `${formatDuration(seconds)} cooldown`;
 }
 
 // Sepolia: a block every 12 s, so the reveal window can be told as time.
@@ -78,11 +74,17 @@ export function GameComponent({
   winReward,
   latestBlock,
   onPlayed,
+  handoffKey = '',
 }: GameProps) {
+  // The last onboarding step hands keyboard focus to the headline.
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useHandoffTarget(headingRef, handoffKey);
   const [guess, setGuess] = useState<bigint>();
   const commitTx = useTransaction<Hex>(writeKey(address, 'commit'));
   const revealTx = useTransaction<GameResult>(writeKey(address, 'reveal'));
   const now = useNow();
+  // Sending is paused (the wallet is on the wrong network).
+  const paused = use(WriteGateContext).blocked;
 
   const registered = player?.registered ?? false;
   // The contract's nextPlayAt (0 = no cooldown); only the countdown is local.
@@ -168,14 +170,6 @@ export function GameComponent({
       : commitTx;
   const showingReveal = shownTx === revealTx;
 
-  const badgeText = revealMode
-    ? 'Reveal pending'
-    : ready
-      ? 'Ready to play'
-      : onCooldown
-        ? `Next play in ${formatDuration(secondsLeft)}`
-        : formatCooldown(cooldownTime);
-
   const winText =
     winReward === undefined ? 'You won!' : `You won! +${pointsLabel(winReward)}`;
 
@@ -236,52 +230,132 @@ export function GameComponent({
       ? `Guess: ${revealSecret.guess.toString()}. ${timeLeft} Reveal it from this browser; your guess is only saved here.`
       : `Guess: ${revealSecret.guess.toString()}. Reveal it from this browser before the reveal time runs out; your guess is only saved here.`);
 
+  // What the flaps say, and the same in words for the heading. The result
+  // comes first: it stays up while the cooldown it started already runs.
+  const sending = commitTx.pending || revealTx.pending;
+  const moment = result
+    ? 'result'
+    : sending
+      ? 'sending'
+      : revealable
+        ? 'allIn'
+        : committed && expired && !revealSettling
+          ? 'late'
+          : onCooldown
+            ? 'cooldown'
+            : 'pick';
+  const headline: Headline =
+    moment === 'result'
+      ? result?.won
+        ? { title: 'You won', words: ['YOU', 'WON'] }
+        : { title: 'No luck', words: ['NO', 'LUCK'] }
+      : moment === 'cooldown'
+        ? // The title holds still while the flaps count down.
+          { title: 'Next play', words: clockWords(secondsLeft) }
+        : STILL_HEADLINES[moment];
+
+  // Nothing to do until the cooldown ends: the last result, or just the
+  // clock. No button and no tiles to press then, rather than dead ones. Never
+  // while there is a guess to reveal, a warning about one, or a write in
+  // flight or unconfirmed: those keep their button, and focus on it. (A
+  // commit that can't be revealed here keeps disabled controls during the
+  // cooldown on purpose: its warning refers to them.)
+  const resting =
+    onCooldown &&
+    (moment === 'cooldown' || moment === 'result') &&
+    !commitWarning &&
+    !commitStale &&
+    commitTx.status.phase !== 'unconfirmed' &&
+    revealTx.status.phase !== 'unconfirmed';
+
+  // The chip opposite the board's label. Left out when the flaps already are
+  // the countdown.
+  // It never says more than the controls can do: paused comes first while
+  // there is something to send, "ready" only when a number can be picked, and
+  // nothing while a write is on its way or the page is out of date (the
+  // status under the button says which).
+  let chip: { text: string; tone?: 'ready'; clock?: true } | undefined;
+  if (paused && (revealMode || ready)) chip = { text: 'Paused: wrong network' };
+  else if (moment === 'sending') chip = undefined;
+  else if (revealMode) chip = { text: 'Reveal pending', clock: true };
+  else if (canPick) chip = { text: 'Ready to play', tone: 'ready', clock: true };
+  else if (onCooldown && moment !== 'cooldown') {
+    chip = { text: `Next play in ${formatDuration(secondsLeft)}`, clock: true };
+  } else if (!registered) {
+    const length = formatCooldown(cooldownTime);
+    chip = length ? { text: length, clock: true } : undefined;
+  }
+
+  // The tile lit on the still row: the guess waiting to be revealed (its
+  // secret; the pick itself is cleared once locked in), or the one just
+  // played.
+  const stillGuess = revealMode
+    ? lookup?.status === 'found'
+      ? lookup.secret.guess
+      : undefined
+    : result?.guessedNumber;
+  const showPicker = showControls && !revealMode && !resting;
+
   return (
-    <div className='card gameCard'>
-      <CardHeading
-        icon={<DiceIcon />}
-        label='DAILY GAME'
-        title='Guess the Number'
-        aside={
-          badgeText && (
-            <span className={`badge ${ready && !revealMode ? 'ready' : ''}`}>
-              <ClockIcon size={13} />
-              {badgeText}
-            </span>
-          )
-        }
-      />
+    <Board
+      title={headline.title}
+      words={headline.words}
+      label={moment === 'cooldown' ? 'Next play in' : 'Daily game'}
+      headingRef={headingRef}
+      aside={
+        chip?.text && (
+          <span className={chip.tone === 'ready' ? 'boardChip ready' : 'boardChip'}>
+            {chip.clock && <ClockIcon size={13} />}
+            {chip.text}
+          </span>
+        )
+      }
+      tiles={
+        /* A still row when there is nothing to pick: the locked-in or played
+           guess lit, or the three numbers at rest. The play button below is
+           not part of this swap, so it stays the same element, with focus,
+           when Lock in guess becomes Reveal guess. */
+        showPicker ? (
+          <div className='numberButtons' role='group' aria-label='Your guess'>
+            {GUESSES.map((number) => (
+              <button
+                key={number.toString()}
+                className={guess === number ? 'selected' : ''}
+                disabled={!canPick}
+                onClick={() => setGuess(number)}
+                aria-pressed={guess === number}
+              >
+                {number.toString()}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <IdleTiles lit={stillGuess} />
+        )
+      }
+    >
+      <div className='gameConsole'>
+        {revealMode ? (
+          /* A guess is in: where it is kept and what to do with it comes
+             first, not how to pick one. */
+          <p className='description'>{lockedInHint ?? 'Revealing your guess.'}</p>
+        ) : resting ? (
+          <p className='description'>
+            {cooldownLine}
+            {winReward !== undefined && ` A right guess pays ${pointsLabel(winReward)}.`}
+          </p>
+        ) : (
+          <p className='description'>
+            Pick 1–3 and lock it in, then reveal it to see if you won. Locking in
+            first keeps your guess secret until the number is drawn, so playing
+            takes two wallet confirmations.{' '}
+            {winReward === undefined
+              ? 'Guess correctly to earn points.'
+              : `Guess correctly and earn ${pointsLabel(winReward)}.`}
+          </p>
+        )}
 
-      <p className='description'>
-        Pick 1–3 and lock it in, then reveal it to see if you won. Locking in
-        first keeps your guess secret until the number is drawn, so playing
-        takes two wallet confirmations.{' '}
-        {winReward === undefined
-          ? 'Guess correctly to earn points.'
-          : `Guess correctly and earn ${pointsLabel(winReward)}.`}
-      </p>
-
-      {showControls && (
-        <div className='gameControls'>
-          {/* Left out, not swapped, in reveal mode: the button below stays
-              the same element, so focus stays on it when Lock in guess
-              becomes Reveal guess. */}
-          {!revealMode && (
-            <div className='numberButtons'>
-              {GUESSES.map((number) => (
-                <button
-                  key={number.toString()}
-                  className={guess === number ? 'selected' : ''}
-                  disabled={!canPick}
-                  onClick={() => setGuess(number)}
-                  aria-pressed={guess === number}
-                >
-                  {number.toString()}
-                </button>
-              ))}
-            </div>
-          )}
-
+        {showControls && !resting && (
           <button
             className='primaryButton playButton'
             disabled={revealMode ? revealDisabled : lockDisabled}
@@ -300,14 +374,9 @@ export function GameComponent({
                 ? 'Locking in...'
                 : 'Lock in guess'}
           </button>
-        </div>
-      )}
+        )}
+      </div>
 
-      {!address && <p className='txHint'>Connect your wallet to play.</p>}
-      {address && player && !registered && (
-        <p className='txHint'>Register in your profile to play.</p>
-      )}
-      {lockedInHint && <p className='txHint'>{lockedInHint}</p>}
       {/* Always mounted, so a message appearing here is announced. */}
       <div role='status'>
         {commitWarning && <p className='txWarning'>{commitWarning}</p>}
@@ -345,6 +414,6 @@ export function GameComponent({
             : 'Your guess is locked in. Reveal it to see if you won.'
         }
       />
-    </div>
+    </Board>
   );
 }
