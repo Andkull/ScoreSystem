@@ -20,7 +20,8 @@ export function installMatchMedia(initial: Record<string, boolean> = {}) {
   function matchMedia(query: string): MediaQueryList {
     const add = (listener: Listener) => listenersFor(query).add(listener);
     const remove = (listener: Listener) => listenersFor(query).delete(listener);
-    // Only what the app reads; the rest of MediaQueryList isn't modelled.
+    // Only what the app reads; the rest of MediaQueryList isn't modelled,
+    // which is why this partial fake needs the cast below.
     return {
       get matches() {
         return state.get(query) ?? false;

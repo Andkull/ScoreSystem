@@ -20,7 +20,9 @@ describe('SceneMount when the 3D chunk fails to load', () => {
     await waitFor(() =>
       expect(consoleError).toHaveBeenCalledWith(
         expect.stringContaining('3D scene unavailable'),
-        expect.stringContaining('Failed to fetch dynamically imported module'),
+        // The error itself, stack included, then React's component stack.
+        expect.objectContaining({ message: 'Failed to fetch dynamically imported module' }),
+        expect.any(String),
       ),
     );
     expect(screen.getByTestId('scene-still')).toBeInTheDocument();

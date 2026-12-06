@@ -38,7 +38,9 @@ beforeEach(() => {
 });
 
 describe('SceneMount', () => {
-  // These two run first: once the chunk has been asked for, React keeps it.
+  // These two run first: once the chunk has been asked for, React keeps it,
+  // so the load count only means something here. Both also check that the
+  // scene isn't on screen, which holds in any order.
   it('never downloads the scene when reduced motion is on', async () => {
     installMatchMedia({ [REDUCED_MOTION_QUERY]: true });
     render(<SceneMount />);
@@ -57,6 +59,7 @@ describe('SceneMount', () => {
     expect(screen.getByTestId('scene-still')).toBeInTheDocument();
     await act(async () => {});
     expect(fake.loads).toBe(0);
+    expect(screen.queryByText(/^scene/)).not.toBeInTheDocument();
   });
 
   it('shows the still while the scene loads, then the full scene', async () => {
@@ -65,7 +68,6 @@ describe('SceneMount', () => {
 
     expect(await screen.findByText('scene full')).toBeInTheDocument();
     expect(screen.queryByTestId('scene-still')).not.toBeInTheDocument();
-    expect(fake.loads).toBe(1);
   });
 
   it('gives a touch device the lite scene', async () => {
@@ -87,7 +89,8 @@ describe('SceneMount', () => {
     expect(screen.getByTestId('scene-still')).toBeInTheDocument();
   });
 
-  it('swaps to the still when the scene loses its WebGL context', async () => {
+  it('swaps to the still when the scene loses its WebGL context, and says so in the console', async () => {
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const user = userEvent.setup();
     render(<SceneMount />);
 
@@ -95,6 +98,7 @@ describe('SceneMount', () => {
 
     expect(screen.queryByText(/^scene/)).not.toBeInTheDocument();
     expect(screen.getByTestId('scene-still')).toBeInTheDocument();
+    expect(consoleWarn).toHaveBeenCalledWith(expect.stringContaining('lost its WebGL context'));
   });
 
   it('keeps the whole slot out of the accessibility tree', async () => {

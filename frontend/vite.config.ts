@@ -1,5 +1,5 @@
 /// <reference types="vitest/config" />
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative } from 'node:path'
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
@@ -25,6 +25,10 @@ function bundleReport(): Plugin {
   return {
     name: 'scoresystem:bundle-report',
     apply: 'build',
+    // A report left by an earlier build must never be read as this one's.
+    buildStart() {
+      rmSync(reportPath, { force: true })
+    },
     generateBundle(_options, bundle) {
       const chunks = Object.values(bundle)
         .filter((output) => output.type === 'chunk')
@@ -67,6 +71,11 @@ export default defineConfig(({ command, mode }) => {
 
   return {
     plugins: [react(), bundleReport()],
+    build: {
+      // Vite's own size warning is replaced by the budget in
+      // perf-budget.json, which scripts/check-bundle.mjs enforces.
+      chunkSizeWarningLimit: 1000,
+    },
     define: Object.fromEntries(
       Object.entries(chainEnv).map(([key, value]) => [
         `import.meta.env.${key}`,

@@ -7,6 +7,7 @@ import { HeaderComponent } from './components/header/HeaderComponent'
 import { useNetwork } from './hooks/useNetwork'
 import { useWallet } from './hooks/useWallet'
 import { SceneMount } from './scene/SceneMount'
+import { scenePreviewRequested } from './scene/scenePreview'
 import { WRONG_NETWORK_HINT_ID, WriteGateContext, type WriteGate } from './hooks/writeGate'
 import { shortenAddress } from './utils/format'
 
@@ -32,8 +33,8 @@ function App() {
     onConnect={connect}
     network={network}
   ></HeaderComponent>
-  {/* Placeholder for the 3D board (#39): proves the lazy chunk and fallbacks */}
-  <SceneMount />
+  {/* The 3D slot holds a placeholder until the board (#39): only with ?scene */}
+  {scenePreviewRequested(window.location.search) && <SceneMount />}
   {/* Keyed by account so results and errors reset when the wallet switches */}
   <BodyComponent key={address} address={address}></BodyComponent>
   <footer className='footer'>

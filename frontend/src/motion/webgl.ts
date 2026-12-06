@@ -8,7 +8,10 @@ function probe(): boolean {
   }
   try {
     const canvas = document.createElement('canvas');
-    const context = canvas.getContext('webgl2') ?? canvas.getContext('webgl');
+    // A software renderer would pass a plain probe and then crawl: it gets
+    // the still instead.
+    const options: WebGLContextAttributes = { failIfMajorPerformanceCaveat: true };
+    const context = canvas.getContext('webgl2', options) ?? canvas.getContext('webgl', options);
     if (!context) return false;
     // Hand the probe's context back straight away: browsers cap how many a
     // page may hold.
@@ -20,7 +23,8 @@ function probe(): boolean {
   }
 }
 
-// Whether this browser can draw WebGL. Probed once, on first use.
+// Whether this browser can draw WebGL on real graphics hardware. Probed
+// once, on first use (during a render: it is cheap, and the answer is kept).
 export function hasWebGL(): boolean {
   cached ??= probe();
   return cached;
