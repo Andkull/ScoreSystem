@@ -681,6 +681,32 @@ describe('watchPlayerChanges', () => {
     expect(onPlayers).not.toHaveBeenCalled();
   });
 
+  // watchPlayerChanges treats every address in an event as a player to
+  // re-read. A new event with another kind of address (a token, a contract)
+  // must be handled there before this list is updated.
+  it('relies on every event address being a player (or an owner)', () => {
+    const addressArgs = Object.fromEntries(
+      scoreSystemAbi
+        .filter((item) => item.type === 'event')
+        .map((event) => [
+          event.name,
+          event.inputs.filter((input) => input.type === 'address').map((input) => input.name),
+        ]),
+    );
+    expect(addressArgs).toEqual({
+      CommitForfeited: ['player'],
+      Committed: ['player'],
+      GamePlayed: ['player'],
+      MemberRegistered: ['member'],
+      OwnershipTransferStarted: ['previousOwner', 'newOwner'],
+      OwnershipTransferred: ['previousOwner', 'newOwner'],
+      PointsDistributed: ['to'],
+      PointsTransferred: ['from', 'to'],
+      StreakUpdated: ['player'],
+      TshirtWon: ['member'],
+    });
+  });
+
   it('passes watch errors on', () => {
     const { onError, args } = watch();
     const failure = new Error('filter not found');

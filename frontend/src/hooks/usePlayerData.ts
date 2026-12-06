@@ -46,18 +46,28 @@ export async function refetchPlayers(
       wanted.has(player.toLowerCase())
     );
   };
-  // A read already in flight may predate this event's block: invalidating
-  // cancels it and reads again. A write's refresh waiting on that read
-  // isn't cut short: TanStack hands it the new read's result instead.
-  // useLiveUpdates.test.ts guards this.
-  await queryClient.invalidateQueries({ predicate });
+  // Never cancel a read in flight: a steady stream of events (anyone can
+  // name any player) would otherwise keep restarting it, and it may be the
+  // read a write's refresh is waiting on. It may predate this event's block,
+  // though, so read once more after it. useLiveUpdates.test.ts guards this.
+  const wasFetching = queryClient.isFetching({ predicate }) > 0;
+  await queryClient.invalidateQueries({ predicate }, { cancelRefetch: false });
+  if (wasFetching) {
+    await queryClient.invalidateQueries({ predicate }, { cancelRefetch: false });
+  }
 }
+
+// Live updates miss events emitted while no watcher runs (an account switch,
+// the node unreachable); this slow re-read catches up on them, and turns an
+// outage into a failed read the page shows with its Retry.
+const PLAYER_BACKSTOP_MS = 30_000;
 
 export function usePlayerData(address?: Address) {
   const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: [...PLAYERS_KEY, address],
     queryFn: address ? () => getPlayerData(address) : skipToken,
+    refetchInterval: PLAYER_BACKSTOP_MS,
   });
 
   const commitPending =

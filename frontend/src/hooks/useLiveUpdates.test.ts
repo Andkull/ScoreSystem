@@ -1,5 +1,5 @@
 import { renderHook, waitFor } from '@testing-library/react';
-import type { Address } from 'viem';
+import { BaseError, type Address } from 'viem';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   getPlayerData,
@@ -109,14 +109,15 @@ describe('useLiveUpdates', () => {
     await waitFor(() => expect(getPlayerData).toHaveBeenCalledExactlyOnceWith(BOB));
   });
 
-  it('replaces a read in flight, and a write waiting on it gets the new one', async () => {
+  it("lets a read in flight finish, then reads again", async () => {
     vi.mocked(watchPlayerChanges).mockReturnValue(vi.fn());
     const { result } = renderPage(new Map([[ALICE, 10n]]));
     await waitFor(() => expect(result.current.alice.player?.score).toBe(10n));
 
-    // A write's refresh is reading Alice when the event arrives. That read
-    // may predate the event's block, so a new read replaces it; the refresh
-    // must still wait for data (TanStack passes it the new read's result).
+    // A write's refresh is reading Alice when the event arrives. Cancelling
+    // that read would let a stream of events starve it, so it finishes (the
+    // write gets its answer); it may predate the event's block, so a second
+    // read follows.
     let aliceReads = 0;
     let finishRefresh: ((data: PlayerData) => void) | undefined;
     vi.mocked(getPlayerData).mockImplementation(async (address) => {
@@ -131,21 +132,65 @@ describe('useLiveUpdates', () => {
     await waitFor(() => expect(finishRefresh).toBeDefined());
 
     latestWatch().onPlayers([ALICE]);
-    finishRefresh?.(playerData({ score: 15n }));
+    // Several batches in a row don't restart it either.
+    latestWatch().onPlayers([ALICE]);
+    await Promise.resolve();
+    expect(aliceReads).toBe(1);
 
-    // The refresh ends only once the new read is on screen, not with the old
-    // score (which would let the write's button stop pending too early).
+    finishRefresh?.(playerData({ score: 15n }));
     await expect(refreshDone).resolves.toBeUndefined();
-    expect(result.current.alice.player?.score).toBe(20n);
+    // Ends on data read after the write, never on the old score.
+    expect(result.current.alice.player?.score).not.toBe(10n);
+
+    await waitFor(() => expect(result.current.alice.player?.score).toBe(20n));
     expect(aliceReads).toBe(2);
   });
 
-  it('logs a watch error', () => {
+  it('ignores a batch delivered after the watcher stopped', async () => {
+    vi.mocked(watchPlayerChanges).mockReturnValue(vi.fn());
+    const { result, unmount } = renderPage(new Map([[ALICE, 10n]]));
+    await waitFor(() => expect(result.current.alice.player?.score).toBe(10n));
+    const { onPlayers, onError } = latestWatch();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    unmount();
+    vi.mocked(getPlayerData).mockClear();
+
+    onPlayers([ALICE]);
+    onError(new Error('late'));
+
+    await Promise.resolve();
+    expect(getPlayerData).not.toHaveBeenCalled();
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it('logs a watch outage once, without the error details', () => {
     vi.mocked(watchPlayerChanges).mockReturnValue(vi.fn());
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     renderPage(new Map());
-    const failure = new Error('filter not found');
-    latestWatch().onError(failure);
-    expect(log).toHaveBeenCalledExactlyOnceWith('Live updates failed', failure);
+    const { onError } = latestWatch();
+    const failure = new BaseError('HTTP request failed.', {
+      details: 'URL: https://rpc.example/secret-key',
+    });
+
+    onError(failure);
+    onError(failure);
+    expect(log).toHaveBeenCalledExactlyOnceWith(
+      'Live updates failed',
+      'BaseError',
+      'HTTP request failed.',
+    );
+  });
+
+  it('logs the next outage once events flow again', () => {
+    vi.mocked(watchPlayerChanges).mockReturnValue(vi.fn());
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    renderPage(new Map());
+    const { onPlayers, onError } = latestWatch();
+
+    onError(new Error('down'));
+    onPlayers([CAROL]);
+    onError(new Error('down again'));
+    expect(log).toHaveBeenCalledTimes(2);
+    expect(log).toHaveBeenLastCalledWith('Live updates failed', 'Error', 'down again');
   });
 });
