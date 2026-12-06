@@ -33,6 +33,12 @@ function save(guess: bigint, salt: Hex, now = 1_000, scope = SCOPE): Hex {
   return hash;
 }
 
+// The secret when found, else undefined: most tests only care about that.
+function secretOf(...args: Parameters<typeof findCommitSecret>) {
+  const lookup = findCommitSecret(...args);
+  return lookup.status === 'found' ? lookup.secret : undefined;
+}
+
 function stored(scope = SCOPE): Record<string, unknown> {
   return JSON.parse(localStorage.getItem(secretsStorageKey(scope)) ?? '{}');
 }
@@ -90,13 +96,16 @@ describe('saving and finding a commit secret', () => {
 
   it('finds what was saved', () => {
     const hash = save(2n, SALT_A);
-    expect(findCommitSecret(SCOPE, hash, localStorage)).toEqual({ guess: 2n, salt: SALT_A });
+    expect(findCommitSecret(SCOPE, hash, localStorage)).toEqual({
+      status: 'found',
+      secret: { guess: 2n, salt: SALT_A },
+    });
     expect(error).not.toHaveBeenCalled();
   });
 
   it('finds it whatever the letter case of the hash', () => {
     const hash = save(3n, SALT_A);
-    expect(findCommitSecret(SCOPE, hash.toUpperCase().replace('0X', '0x') as Hex, localStorage)).toEqual({
+    expect(secretOf(SCOPE, hash.toUpperCase().replace('0X', '0x') as Hex, localStorage)).toEqual({
       guess: 3n,
       salt: SALT_A,
     });
@@ -105,13 +114,15 @@ describe('saving and finding a commit secret', () => {
   it('uses localStorage by default', () => {
     const hash = commitHashOf(1n, SALT_A, ACCOUNT);
     saveCommitSecret(SCOPE, hash, { guess: 1n, salt: SALT_A });
-    expect(findCommitSecret(SCOPE, hash)).toEqual({ guess: 1n, salt: SALT_A });
+    expect(secretOf(SCOPE, hash)).toEqual({ guess: 1n, salt: SALT_A });
     expect(localStorage.getItem(secretsStorageKey(SCOPE))).not.toBeNull();
   });
 
   it('finds nothing for a hash it never saved', () => {
     save(2n, SALT_A);
-    expect(findCommitSecret(SCOPE, commitHashOf(1n, SALT_B, ACCOUNT), localStorage)).toBeUndefined();
+    expect(findCommitSecret(SCOPE, commitHashOf(1n, SALT_B, ACCOUNT), localStorage)).toEqual({
+      status: 'missing',
+    });
   });
 
   it('keeps other accounts, contracts and chains apart', () => {
@@ -121,7 +132,7 @@ describe('saving and finding a commit secret', () => {
       { ...SCOPE, contract: OTHER },
       { ...SCOPE, chainId: 11155111 },
     ]) {
-      expect(findCommitSecret(scope, hash, localStorage)).toBeUndefined();
+      expect(secretOf(scope, hash, localStorage)).toBeUndefined();
     }
   });
 
@@ -198,9 +209,39 @@ describe('saving and finding a commit secret', () => {
     expect(localStorage.getItem(secretsStorageKey(SCOPE))).toBeNull();
   });
 
+  it('keeps a copy of unreadable data before saving over it', () => {
+    const key = secretsStorageKey(SCOPE);
+    localStorage.setItem(key, '{not json');
+    const hash = save(2n, SALT_A);
+    expect(localStorage.getItem(`${key}:corrupt`)).toBe('{not json');
+    expect(secretOf(SCOPE, hash, localStorage)).toEqual({ guess: 2n, salt: SALT_A });
+  });
+
+  it("doesn't copy data that is readable", () => {
+    save(1n, SALT_A);
+    save(2n, SALT_B);
+    expect(localStorage.getItem(`${secretsStorageKey(SCOPE)}:corrupt`)).toBeNull();
+  });
+
+  it('ignores stored data over 64 KiB, and says so', () => {
+    const key = secretsStorageKey(SCOPE);
+    const hash = commitHashOf(2n, SALT_A, ACCOUNT);
+    const huge = JSON.stringify({
+      [hash]: { guess: 2, salt: SALT_A, savedAt: 1 },
+      padding: 'x'.repeat(64 * 1024),
+    });
+    localStorage.setItem(key, huge);
+    expect(findCommitSecret(SCOPE, hash, localStorage)).toEqual({ status: 'missing' });
+    expect(error).toHaveBeenCalledOnce();
+
+    // Saving treats it as empty.
+    const fresh = save(3n, SALT_B);
+    expect(Object.keys(stored())).toEqual([fresh]);
+  });
+
   it('reads corrupt data as no commits, and says so once', () => {
     localStorage.setItem(secretsStorageKey(SCOPE), '{not json');
-    expect(findCommitSecret(SCOPE, commitHashOf(2n, SALT_A, ACCOUNT), localStorage)).toBeUndefined();
+    expect(secretOf(SCOPE, commitHashOf(2n, SALT_A, ACCOUNT), localStorage)).toBeUndefined();
     expect(error).toHaveBeenCalledOnce();
   });
 
@@ -213,10 +254,10 @@ describe('saving and finding a commit secret', () => {
     entries[commitHashOf(1n, SALT_C, ACCOUNT)] = { guess: 1, salt: '0x12', savedAt: 1 };
     localStorage.setItem(secretsStorageKey(SCOPE), JSON.stringify(entries));
 
-    expect(findCommitSecret(SCOPE, good, localStorage)).toEqual({ guess: 2n, salt: SALT_A });
+    expect(secretOf(SCOPE, good, localStorage)).toEqual({ guess: 2n, salt: SALT_A });
     // One log per read, however many entries it dropped.
     expect(error).toHaveBeenCalledOnce();
-    expect(findCommitSecret(SCOPE, badHash, localStorage)).toBeUndefined();
+    expect(secretOf(SCOPE, badHash, localStorage)).toBeUndefined();
   });
 
   it("doesn't return an entry whose guess or salt no longer gives its hash", () => {
@@ -224,7 +265,9 @@ describe('saving and finding a commit secret', () => {
     const entries = stored() as Record<string, { guess: number }>;
     entries[hash]!.guess = 3;
     localStorage.setItem(secretsStorageKey(SCOPE), JSON.stringify(entries));
-    expect(findCommitSecret(SCOPE, hash, localStorage)).toBeUndefined();
+    expect(findCommitSecret(SCOPE, hash, localStorage)).toEqual({ status: 'missing' });
+    // Not a normal "missing": something changed the stored data.
+    expect(error).toHaveBeenCalledOnce();
   });
 
   it("returns nothing, without throwing, when storage can't be read", () => {
@@ -235,8 +278,13 @@ describe('saving and finding a commit secret', () => {
       setItem: () => {},
       removeItem: () => {},
     };
-    expect(findCommitSecret(SCOPE, commitHashOf(2n, SALT_A, ACCOUNT), storage)).toBeUndefined();
-    expect(findCommitSecret(SCOPE, commitHashOf(2n, SALT_A, ACCOUNT), null)).toBeUndefined();
+    // Not "missing": the secret may well be there, once the browser allows it.
+    expect(findCommitSecret(SCOPE, commitHashOf(2n, SALT_A, ACCOUNT), storage)).toEqual({
+      status: 'unavailable',
+    });
+    expect(findCommitSecret(SCOPE, commitHashOf(2n, SALT_A, ACCOUNT), null)).toEqual({
+      status: 'unavailable',
+    });
   });
 });
 
@@ -245,8 +293,8 @@ describe('forgetting commit secrets', () => {
     const a = save(1n, SALT_A, 1);
     const b = save(2n, SALT_B, 2);
     forgetCommitSecret(SCOPE, a.toUpperCase().replace('0X', '0x') as Hex, localStorage);
-    expect(findCommitSecret(SCOPE, a, localStorage)).toBeUndefined();
-    expect(findCommitSecret(SCOPE, b, localStorage)).toEqual({ guess: 2n, salt: SALT_B });
+    expect(secretOf(SCOPE, a, localStorage)).toBeUndefined();
+    expect(secretOf(SCOPE, b, localStorage)).toEqual({ guess: 2n, salt: SALT_B });
   });
 
   it('removes the key once nothing is left', () => {
@@ -260,9 +308,9 @@ describe('forgetting commit secrets', () => {
     const onChain = save(2n, SALT_B, 2);
     const newer = save(3n, SALT_C, 3);
     pruneOlderThan(SCOPE, onChain, localStorage);
-    expect(findCommitSecret(SCOPE, older, localStorage)).toBeUndefined();
-    expect(findCommitSecret(SCOPE, onChain, localStorage)).toBeDefined();
-    expect(findCommitSecret(SCOPE, newer, localStorage)).toBeDefined();
+    expect(secretOf(SCOPE, older, localStorage)).toBeUndefined();
+    expect(secretOf(SCOPE, onChain, localStorage)).toBeDefined();
+    expect(secretOf(SCOPE, newer, localStorage)).toBeDefined();
   });
 
   it("prunes nothing when the on-chain hash isn't stored here, or is zero", () => {
@@ -270,8 +318,8 @@ describe('forgetting commit secrets', () => {
     const b = save(2n, SALT_B, 2);
     pruneOlderThan(SCOPE, commitHashOf(3n, SALT_C, ACCOUNT), localStorage);
     pruneOlderThan(SCOPE, `0x${'00'.repeat(32)}`, localStorage);
-    expect(findCommitSecret(SCOPE, a, localStorage)).toBeDefined();
-    expect(findCommitSecret(SCOPE, b, localStorage)).toBeDefined();
+    expect(secretOf(SCOPE, a, localStorage)).toBeDefined();
+    expect(secretOf(SCOPE, b, localStorage)).toBeDefined();
   });
 
   it("never throws when storage fails (the write it follows already went through)", () => {

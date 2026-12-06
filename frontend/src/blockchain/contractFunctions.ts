@@ -257,7 +257,15 @@ export const REVEAL_GAS = 150_000n;
 // Step one of a play: locks in `guess` as a hash with a fresh random salt and
 // returns that hash. The secret is saved in this browser before anything is
 // sent (if it can't be, nothing is sent: the commit could never be revealed).
-// Once mined, secrets of commits it replaced are forgotten.
+// If the send fails before the wallet returns a hash (prompt rejected, RPC
+// error), nothing went out and the secret is forgotten again; once there is a
+// hash it is kept whatever happens, since the commit may be on chain. Once
+// mined, secrets of commits it replaced are forgotten.
+//
+// Simulated on the pending block, like the reveal, and sent as its own
+// explicit call rather than the simulated request (which carries the block
+// tag). Gas is left to the wallet: a commit estimates fine at the latest
+// block.
 export async function commitGuess(
   from: Address | undefined,
   guess: bigint,
@@ -267,14 +275,17 @@ export async function commitGuess(
   const salt = newSalt();
   const hash = commitHashOf(guess, salt, account);
   const scope = appSecretScope(account);
-  const { request } = await publicClient.simulateContract({
-    ...scoreSystem,
-    functionName: "commit",
-    args: [hash],
-    account,
-  });
+  const call = { ...scoreSystem, functionName: "commit", args: [hash], account } as const;
+  await publicClient.simulateContract({ ...call, blockTag: "pending" });
   saveCommitSecret(scope, hash, { guess, salt });
-  await waitForConfirmation(await wallet.writeContract(request), onSubmitted);
+  let sent: Hash;
+  try {
+    sent = await wallet.writeContract(call);
+  } catch (err) {
+    forgetCommitSecret(scope, hash);
+    throw err;
+  }
+  await waitForConfirmation(sent, onSubmitted);
   pruneOlderThan(scope, hash);
   return hash;
 }
@@ -290,24 +301,16 @@ export async function revealGuess(
   onSubmitted?: OnSubmitted,
 ): Promise<GameResult> {
   const { wallet, account } = await getSigner(from);
-  const { request } = await publicClient.simulateContract({
+  const call = {
     ...scoreSystem,
     functionName: "reveal",
     args: [secret.guess, secret.salt],
     account,
-    blockTag: "pending",
     gas: REVEAL_GAS,
-  });
-  // The block tag was for the simulation only. viem copies it into `request`
-  // at runtime (its type leaves it out), so it is dropped before sending.
-  const { blockTag: _simulatedAt, ...sendable } = request as typeof request & {
-    blockTag?: unknown;
-  };
-  void _simulatedAt;
-  const receipt = await waitForConfirmation(
-    await wallet.writeContract({ ...sendable, gas: REVEAL_GAS }),
-    onSubmitted,
-  );
+  } as const;
+  // The block tag is for the simulation only: the send is the explicit call.
+  await publicClient.simulateContract({ ...call, blockTag: "pending" });
+  const receipt = await waitForConfirmation(await wallet.writeContract(call), onSubmitted);
   forgetCommitSecret(
     appSecretScope(account),
     commitHashOf(secret.guess, secret.salt, account),

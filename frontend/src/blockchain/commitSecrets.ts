@@ -16,6 +16,11 @@ import { UserFacingError } from "./errors";
 // browser before the reveal, so a commit can only be revealed from here: it
 // is kept in localStorage until the reveal is mined. Losing it forfeits the
 // play (the commit expires as a loss), which the UI warns about.
+//
+// Kept in plain text on purpose. Anything same-origin can read localStorage,
+// but a leaked secret only tells the guess: it can't be used to reveal for
+// the player (only the player can call reveal, and the hash binds the
+// player's address), and encrypting it would need a key stored alongside.
 
 export type CommitSecret = { guess: bigint; salt: Hex };
 
@@ -24,8 +29,21 @@ export type SecretScope = { chainId: number; contract: Address; account: Address
 
 // What localStorage holds per commit hash (lower case). `savedAt` orders the
 // entries strictly, so pruning can tell the older ones from the one on chain.
-type StoredEntry = { guess: number; salt: Hex; savedAt: number };
+type StoredGuess = 1 | 2 | 3;
+type StoredEntry = { guess: StoredGuess; salt: Hex; savedAt: number };
 type Entries = Record<string, StoredEntry>;
+
+// What a lookup found. "unavailable": the browser won't let this site read
+// its data, so the secret may well be there; "missing": readable, but no
+// valid secret for this commit.
+export type SecretLookup =
+  | { status: "found"; secret: CommitSecret }
+  | { status: "missing" }
+  | { status: "unavailable" };
+
+// Stored data above this is ignored (treated as empty): only a few small
+// entries are ever kept, so anything bigger isn't this app's.
+const MAX_STORED_CHARS = 64 * 1024;
 
 // The part of Storage used here, so tests can hand in a failing one.
 export type SecretStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -69,6 +87,10 @@ function isBytes32(value: unknown): value is Hex {
   return typeof value === "string" && isHex(value, { strict: true }) && size(value) === 32;
 }
 
+function toStoredGuess(guess: bigint): StoredGuess | undefined {
+  return guess === 1n ? 1 : guess === 2n ? 2 : guess === 3n ? 3 : undefined;
+}
+
 function parseEntry(value: unknown): StoredEntry | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const { guess, salt, savedAt } = value as Record<string, unknown>;
@@ -78,20 +100,23 @@ function parseEntry(value: unknown): StoredEntry | undefined {
   return { guess, salt: salt.toLowerCase() as Hex, savedAt };
 }
 
+// What a read found. `unreadable`: data was stored but couldn't be parsed
+// at all (it is kept aside before being saved over, see saveCommitSecret).
+type ReadResult = { entries: Entries; raw: string | null; unreadable: boolean };
+
 // Unreadable data is no commits; a bad entry is dropped, the rest kept. Each
 // read that drops something logs once.
-function parseEntries(raw: string | null): Entries {
-  if (raw === null) return {};
+function parseEntries(raw: string): { entries: Entries; unreadable: boolean } {
   let data: unknown;
   try {
     data = JSON.parse(raw);
   } catch (err) {
     console.error("Stored commit secrets are unreadable; ignoring them", err);
-    return {};
+    return { entries: {}, unreadable: true };
   }
   if (typeof data !== "object" || data === null || Array.isArray(data)) {
     console.error("Stored commit secrets are unreadable; ignoring them");
-    return {};
+    return { entries: {}, unreadable: true };
   }
   const entries: Entries = {};
   let dropped = 0;
@@ -101,11 +126,18 @@ function parseEntries(raw: string | null): Entries {
     else dropped++;
   }
   if (dropped > 0) console.error(`Ignored ${dropped} malformed stored commit secret(s)`);
-  return entries;
+  return { entries, unreadable: false };
 }
 
-function readEntries(scope: SecretScope, storage: SecretStorage): Entries {
-  return parseEntries(storage.getItem(secretsStorageKey(scope)));
+// Throws if storage can't be read (SecurityError).
+function readEntries(scope: SecretScope, storage: SecretStorage): ReadResult {
+  const raw = storage.getItem(secretsStorageKey(scope));
+  if (raw === null || raw === "") return { entries: {}, raw, unreadable: false };
+  if (raw.length > MAX_STORED_CHARS) {
+    console.error(`Stored commit secrets are over ${MAX_STORED_CHARS} characters; ignoring them`);
+    return { entries: {}, raw, unreadable: false };
+  }
+  return { ...parseEntries(raw), raw };
 }
 
 function writeEntries(scope: SecretScope, entries: Entries, storage: SecretStorage): void {
@@ -127,9 +159,9 @@ export function saveCommitSecret(
 ): void {
   // A secret that couldn't be read back, or isn't the one behind `hash`,
   // would make the commit unrevealable: a bug, so nothing may be sent.
+  const guess = toStoredGuess(secret.guess);
   if (
-    secret.guess < 1n ||
-    secret.guess > 3n ||
+    guess === undefined ||
     !isBytes32(secret.salt) ||
     commitHashOf(secret.guess, secret.salt, scope.account) !== hash.toLowerCase()
   ) {
@@ -140,10 +172,12 @@ export function saveCommitSecret(
   let written: string;
   let readBack: string | null;
   try {
-    const entries = readEntries(scope, storage);
+    const { entries, raw, unreadable } = readEntries(scope, storage);
+    // Not destroyed silently: kept aside for whoever looks into it.
+    if (unreadable && raw !== null) storage.setItem(`${key}:corrupt`, raw);
     const newest = Math.max(-Infinity, ...Object.values(entries).map((e) => e.savedAt));
     entries[hash.toLowerCase()] = {
-      guess: Number(secret.guess),
+      guess,
       salt: secret.salt.toLowerCase() as Hex,
       savedAt: Math.max(now, newest + 1),
     };
@@ -162,25 +196,27 @@ export function saveCommitSecret(
 
 // The secret for `hash`, if this browser has one that really produces it for
 // this account (a tampered or mixed-up entry is never returned). Never throws.
+// "unavailable" isn't logged: it is the browser's setting, shown in the UI.
 export function findCommitSecret(
   scope: SecretScope,
   hash: Hex,
   storage: SecretStorage | null = getStorage(),
-): CommitSecret | undefined {
-  if (!storage) return undefined;
+): SecretLookup {
+  if (!storage) return { status: "unavailable" };
   let entry: StoredEntry | undefined;
   try {
-    entry = readEntries(scope, storage)[hash.toLowerCase()];
-  } catch (err) {
-    console.error("Reading the commit secrets failed", err);
-    return undefined;
+    entry = readEntries(scope, storage).entries[hash.toLowerCase()];
+  } catch {
+    return { status: "unavailable" };
   }
-  if (!entry) return undefined;
+  if (!entry) return { status: "missing" };
   const secret = { guess: BigInt(entry.guess), salt: entry.salt };
   if (commitHashOf(secret.guess, secret.salt, scope.account) !== hash.toLowerCase()) {
-    return undefined;
+    // Well-formed but not this commit's: the stored data was changed.
+    console.error("A stored commit secret doesn't match its commit; ignoring it", hash);
+    return { status: "missing" };
   }
-  return secret;
+  return { status: "found", secret };
 }
 
 // Forgets the secret of a revealed commit. Never throws: it runs after the
@@ -192,9 +228,9 @@ export function forgetCommitSecret(
 ): void {
   if (!storage) return;
   try {
-    const entries = readEntries(scope, storage);
+    const { entries } = readEntries(scope, storage);
     const target = hash.toLowerCase();
-    if (!(target in entries)) return;
+    if (!Object.hasOwn(entries, target)) return;
     delete entries[target];
     writeEntries(scope, entries, storage);
   } catch (err) {
@@ -212,7 +248,7 @@ export function pruneOlderThan(
 ): void {
   if (!storage) return;
   try {
-    const entries = readEntries(scope, storage);
+    const { entries } = readEntries(scope, storage);
     const current = entries[onChainHash.toLowerCase()];
     if (!current) return;
     const kept = Object.fromEntries(

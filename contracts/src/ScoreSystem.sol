@@ -8,9 +8,10 @@ import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 /// @notice A daily guess-the-number game (1, 2 or 3) with points, transfers and a T-shirt to redeem.
 /// @dev A game is played in two steps (commit–reveal, #2): `commit` locks in a hidden guess and starts
 /// the cooldown; `reveal` resolves it in a later block from the commit block's hash, which a player
-/// cannot know when the guess is committed. The producer of the commit block can choose that hash, so
-/// this is not fair against block producers (see `reveal` and README Limitations). Assumed chain: local
-/// Anvil. Streaks (#37) count won games and reset after a long gap between plays.
+/// cannot know when the guess is committed. A player who produces the commit block, or colludes with its
+/// producer, can choose that hash knowing their own salt and so pick the outcome; a producer without the
+/// salt can't target one (see `reveal` and README Limitations). Assumed chain: local Anvil. Streaks (#37)
+/// count won games and reset after a long gap between plays.
 contract ScoreSystem is Ownable2Step {
     /// @dev Storage layout. Field order is free to change before #7 packs it (e.g. lastPlayed and
     /// commitBlock as uint64, the streaks as uint32); `PlayerView` keeps the read API stable.
@@ -199,10 +200,11 @@ contract ScoreSystem is Ownable2Step {
         bytes32 seed = blockhash(commitBlock);
         if (seed == bytes32(0)) revert BlockhashUnavailable();
 
-        // Not fair against block producers: whoever produces the commit block (or a builder or sequencer
-        // colluding with it) can choose its hash and so win every time, and on local Anvil anyone with RPC
-        // access can do the same (evm_snapshot/evm_revert, evm_setNextBlockTimestamp). Assumed chain: local
-        // Anvil. `blockhash` and `block.number` don't have L1 semantics on some L2s (e.g. Arbitrum), so
+        // Not fair against a player who controls the commit block: the result also depends on the salt,
+        // which only the player knows, so a producer (or builder or sequencer) without it can't target an
+        // outcome, but a player who produces the commit block or colludes with its producer can choose its
+        // hash and win every time. On local Anvil any player with RPC access can do the same with their own
+        // salt (evm_snapshot/evm_revert, evm_setNextBlockTimestamp). Assumed chain: local Anvil. `blockhash` and `block.number` don't have L1 semantics on some L2s (e.g. Arbitrum), so
         // re-check the window and the draw before deploying to one. Use VRF for anything of real value;
         // see README Limitations.
         uint256 result = (uint256(keccak256(abi.encode(seed, salt, msg.sender))) % 3) + 1;

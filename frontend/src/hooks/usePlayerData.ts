@@ -44,7 +44,8 @@ export function usePlayerData(address?: Address) {
   const blockQuery = useQuery({
     queryKey: BLOCK_KEY,
     queryFn: commitPending ? getLatestBlockNumber : skipToken,
-    refetchInterval: commitPending ? BLOCK_POLL_MS : false,
+    // Nothing to count down once the contract says the window passed.
+    refetchInterval: commitPending && !query.data.commitExpired ? BLOCK_POLL_MS : false,
   });
 
   // Keeps the error (and the Retry next to it) on screen while a refetch of
@@ -58,7 +59,9 @@ export function usePlayerData(address?: Address) {
     error: shownError ? getErrorMessage(shownError) : undefined,
     // Undefined until read, and without a pending commit. Only a countdown:
     // the contract decides what can still be revealed.
-    latestBlock: commitPending ? blockQuery.data : undefined,
+    // A failed poll leaves the old number behind (TanStack keeps it), which
+    // would freeze the count: unknown instead.
+    latestBlock: commitPending && !blockQuery.isError ? blockQuery.data : undefined,
     // Refetches every player on screen. Resolves once fresh data has reached
     // the components, so callers such as useTransaction keep buttons pending
     // until the screen is up to date. Rejects if this player's refetch, or
@@ -81,12 +84,11 @@ export function usePlayerData(address?: Address) {
         watchedQueries().map((q) => [q.queryHash, q.state.errorUpdateCount]),
       );
       try {
-        // The block number too, but its failure never counts below (it is
-        // only a countdown, and its failed read is logged by the client).
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: PLAYERS_KEY }),
-          queryClient.invalidateQueries({ queryKey: BLOCK_KEY }),
-        ]);
+        // The block number too, started but not awaited: it is only a
+        // countdown, so a slow read mustn't hold the write's lock, and its
+        // failure never counts (the client logs it).
+        void queryClient.invalidateQueries({ queryKey: BLOCK_KEY });
+        await queryClient.invalidateQueries({ queryKey: PLAYERS_KEY });
       } finally {
         // invalidateQueries settles when the cache is updated, but observers
         // are notified on the notify manager's next batch. Queue behind it,

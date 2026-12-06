@@ -319,7 +319,68 @@ describe('usePlayerData', () => {
       await waitFor(() => expect(result.current.latestBlock).toBe(42n));
 
       await act(() => result.current.refresh());
-      expect(result.current.latestBlock).toBe(43n);
+      // Not awaited by refresh (see below), so it lands on its own.
+      await waitFor(() => expect(result.current.latestBlock).toBe(43n));
+    });
+
+    // The write's lock is held until refresh resolves: a slow block read
+    // (only a countdown) must not keep the buttons busy.
+    it("doesn't hold refresh while the block number is read", async () => {
+      vi.mocked(getPlayerData).mockResolvedValue(committed());
+      vi.mocked(getLatestBlockNumber)
+        .mockResolvedValueOnce(42n)
+        .mockReturnValueOnce(new Promise<bigint>(() => {}));
+      const { wrapper } = createQueryWrapper();
+      const { result } = renderHook(() => usePlayerData(ALICE), { wrapper });
+      await waitFor(() => expect(result.current.latestBlock).toBe(42n));
+
+      let done = false;
+      await act(async () => {
+        await Promise.race([
+          result.current.refresh().then(() => {
+            done = true;
+          }),
+          new Promise((resolve) => setTimeout(resolve, 200)),
+        ]);
+      });
+      expect(done).toBe(true);
+      expect(getLatestBlockNumber).toHaveBeenCalledTimes(2);
+    });
+
+    it('polls while the commit can still be revealed, and stops once it expired', async () => {
+      vi.mocked(getPlayerData).mockResolvedValue(committed());
+      vi.mocked(getLatestBlockNumber).mockResolvedValue(42n);
+      const { client, wrapper } = createQueryWrapper();
+      const { result, rerender } = renderHook(({ address }) => usePlayerData(address), {
+        wrapper,
+        initialProps: { address: ALICE },
+      });
+      await waitFor(() => expect(result.current.latestBlock).toBe(42n));
+      const interval = () =>
+        client.getQueryCache().find({ queryKey: ['blockNumber'] })?.observers[0]?.options
+          .refetchInterval;
+      expect(interval()).toBe(12_000);
+
+      vi.mocked(getPlayerData).mockResolvedValue({ ...committed(), commitExpired: true });
+      await act(() => result.current.refresh());
+      rerender({ address: ALICE });
+      expect(interval()).toBe(false);
+    });
+
+    // A stale count would keep ticking down from a block number that is no
+    // longer being updated.
+    it('is unknown again once reading it fails', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.mocked(getPlayerData).mockResolvedValue(committed());
+      vi.mocked(getLatestBlockNumber)
+        .mockResolvedValueOnce(42n)
+        .mockRejectedValueOnce(new BaseError('down'));
+      const { wrapper } = createQueryWrapper();
+      const { result } = renderHook(() => usePlayerData(ALICE), { wrapper });
+      await waitFor(() => expect(result.current.latestBlock).toBe(42n));
+
+      await act(() => result.current.refresh());
+      await waitFor(() => expect(result.current.latestBlock).toBeUndefined());
     });
 
     // A write's refresh must not read as failed because only the block
@@ -337,7 +398,9 @@ describe('usePlayerData', () => {
         await expect(result.current.refresh()).resolves.toBeUndefined();
       });
       expect(getLatestBlockNumber).toHaveBeenCalledTimes(2);
-      expect(console.error).toHaveBeenCalledWith('Chain read failed', ['blockNumber'], failure);
+      await waitFor(() =>
+        expect(console.error).toHaveBeenCalledWith('Chain read failed', ['blockNumber'], failure),
+      );
     });
   });
 });

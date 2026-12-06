@@ -33,21 +33,23 @@ const customErrorMessages: {
   RenounceDisabled: () => "Admin rights can't be given up, only handed over.",
   NotRegistered: () => "Register in your profile first.",
   AlreadyRegistered: () => "You're already registered.",
-  InvalidGuess: () => "Pick a number between 1 and 3.",
+  // Only reachable on reveal since #2: commit takes a hash, not a guess.
+  InvalidGuess: () =>
+    "This locked-in guess isn't 1–3, so it can't be revealed and counts as a loss.",
   CooldownActive: ([nextPlayAt], nowMs) => cooldownMessage(nextPlayAt, nowMs),
   // Commit–reveal (#2, #18).
   NoPendingCommit: () =>
-    "There's no locked-in guess to reveal. It may already be revealed; refresh to see your result.",
+    "There's no locked-in guess to reveal. It may already be revealed; reload the page to see your result.",
   RevealTooEarly: () =>
-    "Your guess was locked in moments ago. Try revealing again in a few seconds.",
+    "Your guess was locked in this block. Try revealing again once the next block is mined.",
   RevealWindowClosed: () =>
-    "The reveal window closed (256 blocks after your guess), so this play counts as a loss. You can play again once your cooldown ends.",
+    "It's too late to reveal this guess, so this play counts as a loss. You can play again once your cooldown ends.",
   CommitMismatch: () =>
-    "That guess doesn't match your commit, so it can't be revealed. If you played from another device or browser, reveal it there.",
+    "The guess saved in this browser doesn't match the one you locked in, so it can't be revealed here. If you locked it in from another device or browser, reveal it there.",
   // Unreachable on Ethereum L1 inside the reveal window; retrying can't help.
   BlockhashUnavailable: () =>
     "This round can't be resolved, so it counts as a loss. You can play again once your cooldown ends.",
-  ZeroCommit: () => "Your guess couldn't be locked in. Make your guess again.",
+  ZeroCommit: () => "Pick your number and lock it in again.",
   ReceiverNotMember: () => "This address isn't a registered member.",
   InsufficientPoints: ([have, need]) =>
     `You need ${need} points but have ${have}.`,

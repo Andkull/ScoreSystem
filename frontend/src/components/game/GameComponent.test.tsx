@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   ContractFunctionExecutionError,
@@ -48,6 +48,18 @@ vi.mock('../../blockchain/contractFunctions', () => ({
   readGameResult: vi.fn(),
   findTransactionReceipt: vi.fn(),
 }));
+
+// The chain the app runs on, set per test (Anvil by default, as in Vitest).
+const chain = vi.hoisted(() => ({ id: 31337 }));
+vi.mock('../../blockchain/chainConfig', () => ({
+  get chainConfig() {
+    return {
+      chainId: chain.id,
+      contractAddress: '0x5FbDB2315678afecb367f032d93F642f64180aa3',
+    };
+  },
+}));
+const SEPOLIA = 11155111;
 
 const ADDRESS = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
 const ONE_DAY = 86_400n;
@@ -136,12 +148,25 @@ const WIN: GameResult = { won: true, guessedNumber: 2n, correctNumber: 2n };
 const LOSS: GameResult = { won: false, guessedNumber: 2n, correctNumber: 3n };
 
 const LOCKED_IN = 'Your guess is locked in. Reveal it to see if you won.';
-const SAVED_HERE =
-  "Your guess is saved in this browser until you reveal it. Clearing site data before then forfeits the play.";
+const DESCRIPTION =
+  'Pick 1–3 and lock it in, then reveal it to see if you won. Locking in first keeps your guess secret until the number is drawn, so playing takes two wallet confirmations.';
+const SAVED_HERE = "Reveal it from this browser: it's saved here until then.";
+// Anvil, or the time left unknown: no count.
+const NO_COUNT_HINT = (guess: number) =>
+  `Guess: ${guess}. Reveal it from this browser before the reveal time runs out: it's saved here until then.`;
 const OTHER_DEVICE =
-  "This guess was locked in on another device or before this site's data was cleared, so it can't be revealed here. It counts as a loss.";
-const WINDOW_PASSED = 'The reveal window (256 blocks) passed, so this guess counts as a loss.';
+  "This guess was locked in from another browser or device, or this site's data was cleared since. Reveal it from the browser you used to lock it in. If you can't, it counts as a loss once the reveal time runs out.";
+const STORAGE_BLOCKED =
+  "Your browser isn't letting this site read its saved data, so your guess can't be revealed from here yet. Allow site data for this page and reload; your guess can still be revealed until the reveal time runs out.";
+const WINDOW_PASSED = "You didn't reveal this guess in time, so it counts as a loss.";
 const REPLACES = 'Locking in a new guess replaces the earlier one.';
+
+// The write's status area (the card has a second one for the commit's state).
+const txRegion = () =>
+  within(document.querySelector('.txStatus') as HTMLElement).getByRole('status');
+// The card's own status area: why the commit on chain can't be revealed.
+const commitRegion = () =>
+  screen.getAllByRole('status').find((el) => !el.closest('.txStatus'))!;
 
 const numberButton = (n: number) => screen.getByRole('button', { name: String(n) });
 const lockInButton = () => screen.getByRole('button', { name: /lock in guess|locking in/i });
@@ -154,6 +179,7 @@ describe('GameComponent', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(Number(NOW_SECONDS) * 1000);
+    chain.id = 31337;
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -173,10 +199,14 @@ describe('GameComponent', () => {
       expect(numberButton(2)).toBeDisabled();
     });
 
-    it('needs a number before Lock in guess is enabled, and says where the guess is kept', async () => {
+    it('needs a number before Lock in guess is enabled', async () => {
       const { user } = renderGame();
       expect(screen.getByText('Ready to play')).toBeInTheDocument();
-      expect(screen.getByText(SAVED_HERE)).toBeInTheDocument();
+      // Where the guess is kept is said once it is locked in, not here.
+      expect(screen.queryByText(/saved here|forfeit/)).not.toBeInTheDocument();
+      // The card's status area is there before anything goes wrong, so a
+      // message that appears in it is announced.
+      expect(commitRegion()).toBeEmptyDOMElement();
       expect(lockInButton()).toBeDisabled();
 
       await user.click(numberButton(2));
@@ -188,7 +218,7 @@ describe('GameComponent', () => {
     it('states the reward and cooldown read from the contract', () => {
       renderGame({ player: player({ registered: false }), cooldownTime: 2n * ONE_DAY });
       expect(
-        screen.getByText('Pick a number between 1 and 3. Guess correctly and earn 7 points.'),
+        screen.getByText(`${DESCRIPTION} Guess correctly and earn 7 points.`),
       ).toBeInTheDocument();
       expect(screen.getByText('48h cooldown')).toBeInTheDocument();
     });
@@ -200,7 +230,7 @@ describe('GameComponent', () => {
         winReward: undefined,
       });
       expect(
-        screen.getByText('Pick a number between 1 and 3. Guess correctly to earn points.'),
+        screen.getByText(`${DESCRIPTION} Guess correctly to earn points.`),
       ).toBeInTheDocument();
       // No cooldown chip until the length is known: a bare "Cooldown" badge
       // would read as "you're on cooldown".
@@ -274,10 +304,10 @@ describe('GameComponent', () => {
       // Keyboard focus stays on the button while the write runs.
       expect(pendingButton).toHaveFocus();
       expect(numberButton(1)).toBeDisabled();
-      expect(screen.getByRole('status')).toHaveTextContent(AWAITING_WALLET);
+      expect(txRegion()).toHaveTextContent(AWAITING_WALLET);
 
       tx.submit();
-      expect(screen.getByRole('status')).toHaveTextContent(WAITING);
+      expect(txRegion()).toHaveTextContent(WAITING);
       expect(screen.getByText(TX_HASH)).toBeInTheDocument();
       expectBusy(pendingButton);
 
@@ -304,6 +334,10 @@ describe('GameComponent', () => {
       await view.user.click(lockInButton());
 
       expect(await screen.findByText(LOCKED_IN)).toBeInTheDocument();
+      // Said once, by the confirmation; the hint below it starts "Guess: 2."
+      expect(screen.getAllByText(/is locked in/)).toHaveLength(1);
+      expect(screen.getByText(NO_COUNT_HINT(2))).toBeInTheDocument();
+      expect(screen.getByText('Reveal pending')).toBeInTheDocument();
       const reveal = revealButton();
       expect(reveal).toHaveFocus();
       expectSendable(reveal);
@@ -434,35 +468,105 @@ describe('GameComponent', () => {
   });
 
   describe('revealing', () => {
-    it('offers Reveal right after the commit, with the blocks left to do it', () => {
+    it("doesn't reveal while the page couldn't refresh after the commit", async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const hash = seedSecret(2n);
+      vi.mocked(commitGuess).mockResolvedValue(hash);
+      const onPlayed = vi.fn(async () => {
+        throw new Error('node down');
+      });
+      const { rerender, user } = renderGame({ onPlayed, player: player(cooldownOver) });
+      await user.click(numberButton(2));
+      await user.click(lockInButton());
+      await screen.findByText(/Confirmed, but the page couldn't refresh/);
+
+      // Something else brought the player in, but this card's commit still
+      // says the page is out of date.
+      rerender({ player: committedPlayer(hash), latestBlock: COMMIT_BLOCK });
+      expect(revealButton()).toBeDisabled();
+      await user.click(revealButton());
+      expect(revealGuess).not.toHaveBeenCalled();
+    });
+
+
+    it('offers Reveal right after the commit, with the time left to do it', () => {
+      chain.id = SEPOLIA;
       const hash = seedSecret(2n);
       // Same block as the commit: the reveal mines in the next one, so it is
-      // never held back until a newer block shows.
+      // never held back until a newer block shows. 256 blocks of 12 s.
       renderGame({ player: committedPlayer(hash), latestBlock: COMMIT_BLOCK });
 
       expectSendable(revealButton());
       expect(
-        screen.getByText('Your guess 2 is locked in. 256 blocks left to reveal it.'),
+        screen.getByText(`Guess: 2. About 52 minutes left to reveal it. ${SAVED_HERE}`),
       ).toBeInTheDocument();
+      expect(screen.getByText('Reveal pending')).toBeInTheDocument();
+      expect(screen.queryByText(/Next play in/)).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: '1' })).not.toBeInTheDocument();
       expect(queryLockIn()).not.toBeInTheDocument();
     });
 
-    it("offers Reveal before the block number is known, without a count", () => {
+    it('gives no block count on a local chain, where blocks only come with transactions', () => {
+      const hash = seedSecret(2n);
+      renderGame({ player: committedPlayer(hash), latestBlock: COMMIT_BLOCK });
+      expectSendable(revealButton());
+      expect(screen.getByText(NO_COUNT_HINT(2))).toBeInTheDocument();
+      expect(screen.queryByText(/block/)).not.toBeInTheDocument();
+    });
+
+    it('offers Reveal before the block number is known, without a count', () => {
+      chain.id = SEPOLIA;
       const hash = seedSecret(3n);
       renderGame({ player: committedPlayer(hash), latestBlock: undefined });
 
       expectSendable(revealButton());
-      expect(screen.getByText('Your guess 3 is locked in.')).toBeInTheDocument();
-      expect(screen.queryByText(/blocks? left/)).not.toBeInTheDocument();
+      expect(screen.getByText(NO_COUNT_HINT(3))).toBeInTheDocument();
     });
 
-    it('says "1 block" when one is left', () => {
+    it('ignores a block number from before the commit (a stale read)', () => {
+      chain.id = SEPOLIA;
+      const hash = seedSecret(2n);
+      renderGame({ player: committedPlayer(hash), latestBlock: COMMIT_BLOCK - 50n });
+      expectSendable(revealButton());
+      expect(screen.getByText(NO_COUNT_HINT(2))).toBeInTheDocument();
+    });
+
+    // The reveal mines in the block after the latest one, and must land by
+    // revealDeadlineBlock.
+    it('still offers Reveal with one block left', () => {
+      chain.id = SEPOLIA;
       const hash = seedSecret(2n);
       renderGame({ player: committedPlayer(hash), latestBlock: DEADLINE - 1n });
+      expectSendable(revealButton());
       expect(
-        screen.getByText('Your guess 2 is locked in. 1 block left to reveal it.'),
+        screen.getByText(`Guess: 2. Less than a minute left to reveal it. ${SAVED_HERE}`),
       ).toBeInTheDocument();
+    });
+
+    it('treats the commit as expired once the latest block is the deadline', () => {
+      const hash = seedSecret(2n);
+      renderGame({ player: committedPlayer(hash), latestBlock: DEADLINE });
+      expect(queryReveal()).not.toBeInTheDocument();
+      expect(screen.getByText(WINDOW_PASSED)).toBeInTheDocument();
+    });
+
+    it('says the guess can still be revealed when the browser blocks site data, and re-reads it', () => {
+      const hash = seedSecret(2n);
+      const getItem = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+        throw new DOMException('denied', 'SecurityError');
+      });
+      const { rerender } = renderGame({ player: committedPlayer(hash), latestBlock: COMMIT_BLOCK });
+
+      expect(within(commitRegion()).getByText(STORAGE_BLOCKED)).toBeInTheDocument();
+      expect(screen.queryByText(OTHER_DEVICE)).not.toBeInTheDocument();
+      expect(screen.queryByText(/counts as a loss/)).not.toBeInTheDocument();
+      expect(queryReveal()).not.toBeInTheDocument();
+
+      // Allowed again: the next render reads it, no reload of the card needed.
+      getItem.mockRestore();
+      rerender({ latestBlock: COMMIT_BLOCK + 1n });
+      expectSendable(revealButton());
+      expect(screen.queryByText(STORAGE_BLOCKED)).not.toBeInTheDocument();
     });
 
     it('offers only Reveal once the cooldown is over too', () => {
@@ -487,15 +591,15 @@ describe('GameComponent', () => {
       const pendingButton = screen.getByRole('button', { name: /revealing/i });
       expectBusy(pendingButton);
       expect(pendingButton).toHaveFocus();
-      expect(screen.getByRole('status')).toHaveTextContent(AWAITING_WALLET);
+      expect(txRegion()).toHaveTextContent(AWAITING_WALLET);
       tx.submit();
-      expect(screen.getByRole('status')).toHaveTextContent(WAITING);
+      expect(txRegion()).toHaveTextContent(WAITING);
 
       tx.resolve(WIN);
       expect(await screen.findByText('You won! +7 points')).toBeInTheDocument();
       expect(screen.getByText('You guessed 2, the number was 2.')).toBeInTheDocument();
       // The result is the confirmation, announced politely.
-      expect(screen.getByRole('status')).toHaveTextContent('You won! +7 points');
+      expect(txRegion()).toHaveTextContent('You won! +7 points');
       expect(revealGuess).toHaveBeenCalledExactlyOnceWith(
         ADDRESS,
         { guess: 2n, salt: SALT },
@@ -529,7 +633,7 @@ describe('GameComponent', () => {
         winReward: 1n,
       });
       expect(
-        screen.getByText('Pick a number between 1 and 3. Guess correctly and earn 1 point.'),
+        screen.getByText(`${DESCRIPTION} Guess correctly and earn 1 point.`),
       ).toBeInTheDocument();
       await user.click(revealButton());
       expect(await screen.findByText('You won! +1 point')).toBeInTheDocument();
@@ -572,6 +676,9 @@ describe('GameComponent', () => {
       expect(screen.queryByText(OTHER_DEVICE)).not.toBeInTheDocument();
       expect(queryReveal()).not.toBeInTheDocument();
       expect(queryLockIn()).not.toBeInTheDocument();
+      // Nor still say the guess is waiting to be revealed.
+      expect(screen.queryByText(/is locked in/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/^Guess: /)).not.toBeInTheDocument();
     });
 
     it('still shows only the result after a remount, while the player is stale', async () => {
@@ -633,7 +740,7 @@ describe('GameComponent', () => {
 
       expect(await screen.findByText(message)).toBeInTheDocument();
       // Not announced as a failure, and the hash is there to look it up.
-      expect(screen.getByRole('status')).toHaveTextContent(message);
+      expect(txRegion()).toHaveTextContent(message);
       expect(screen.getByText(TX_HASH)).toBeInTheDocument();
       expect(onPlayed).toHaveBeenCalledOnce();
       expect(queryReveal()).not.toBeInTheDocument();
@@ -687,7 +794,7 @@ describe('GameComponent', () => {
       await user.click(lockInButton());
 
       expect(screen.queryByText('You won! +7 points')).not.toBeInTheDocument();
-      expect(screen.getByRole('status')).toHaveTextContent(AWAITING_WALLET);
+      expect(txRegion()).toHaveTextContent(AWAITING_WALLET);
     });
   });
 
@@ -699,7 +806,7 @@ describe('GameComponent', () => {
         latestBlock: COMMIT_BLOCK,
       });
 
-      expect(screen.getByText(OTHER_DEVICE)).toBeInTheDocument();
+      expect(within(commitRegion()).getByText(OTHER_DEVICE)).toBeInTheDocument();
       expect(screen.getByText('You can play again in 23h 59m 0s.')).toBeInTheDocument();
       expect(queryReveal()).not.toBeInTheDocument();
       expect(lockInButton()).toBeDisabled();
@@ -754,8 +861,10 @@ describe('GameComponent', () => {
         latestBlock: DEADLINE + 1n,
       });
 
-      expect(screen.getByText(WINDOW_PASSED)).toBeInTheDocument();
-      expect(screen.getByText(`You can play again now. ${REPLACES}`)).toBeInTheDocument();
+      expect(within(commitRegion()).getByText(WINDOW_PASSED)).toBeInTheDocument();
+      // Only a lost commit that could still be revealed elsewhere is "replaced".
+      expect(screen.getByText('You can play again now.')).toBeInTheDocument();
+      expect(screen.queryByText(REPLACES, { exact: false })).not.toBeInTheDocument();
       expect(queryReveal()).not.toBeInTheDocument();
     });
   });
