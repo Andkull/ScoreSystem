@@ -1127,6 +1127,32 @@ button[aria-disabled='true'][aria-describedby~='wrong-network-hint'] {
     }
 }
 
+/* ---------- 3D scene slot (placeholder until the board in #39) ---------- */
+
+/* A fixed height, so nothing moves when the scene replaces the still. */
+.sceneSlot {
+    width: min(100%, 720px);
+    height: 120px;
+    margin: 0 auto;
+    pointer-events: none;
+}
+
+.sceneStill {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 100%;
+}
+
+.sceneStillTile {
+    width: 34px;
+    height: 48px;
+    border-radius: 4px;
+    background: var(--surface-raised);
+    border: 1px solid var(--border);
+}
+
 @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
