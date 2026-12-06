@@ -6,6 +6,7 @@ import { chainConfig } from './blockchain/chainConfig';
 import { registerPlayer } from './blockchain/contractFunctions';
 import { useGameConfig } from './hooks/useGameConfig';
 import { usePlayerData } from './hooks/usePlayerData';
+import { playerData } from './test/fixtures';
 
 // The real wallet and network hooks, header, banner and body; only the chain
 // reads and the contract write are mocked. The cards have their own tests.
@@ -55,13 +56,14 @@ describe('App network guard', () => {
         cooldownTime: 86_400n,
         tshirtCost: 50n,
         maxAdminGrant: 50n,
+        winReward: 10n,
       },
       error: undefined,
       retrying: false,
       retry: vi.fn(async () => {}),
     });
     vi.mocked(usePlayerData).mockReturnValue({
-      player: { score: 0n, registered: false, wonTshirt: false, lastPlayed: 0n },
+      player: playerData({ registered: false }),
       error: undefined,
       refresh: vi.fn(async () => {}),
     });
@@ -75,7 +77,7 @@ describe('App network guard', () => {
     installWallet(APP_HEX);
     render(<App />);
 
-    await waitFor(() => expect(registerButton()).toBeEnabled());
+    await waitFor(() => expect(registerButton()).not.toHaveAttribute('aria-disabled'));
     expect(screen.getByText(`Network: ${APP_NAME}`)).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Wrong network' })).not.toBeInTheDocument();
   });
@@ -86,7 +88,8 @@ describe('App network guard', () => {
 
     expect(await screen.findByRole('region', { name: 'Wrong network' })).toBeInTheDocument();
     expect(screen.getByText('Network: chain 1 (wrong network)')).toBeInTheDocument();
-    expect(registerButton()).toBeDisabled();
+    // aria-disabled, not disabled: the button keeps keyboard focus.
+    expect(registerButton()).toHaveAttribute('aria-disabled', 'true');
     const reasonId = registerButton().getAttribute('aria-describedby');
     expect(reasonId).toBeTruthy();
     expect(document.getElementById(reasonId!)).toHaveTextContent('sending is paused');
@@ -103,7 +106,32 @@ describe('App network guard', () => {
     act(() => emitChainChanged(APP_HEX));
 
     expect(screen.queryByRole('region', { name: 'Wrong network' })).not.toBeInTheDocument();
-    expect(registerButton()).toBeEnabled();
+    expect(registerButton()).not.toHaveAttribute('aria-disabled');
+    expect(registerButton()).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('after a successful switch, focus moves from the Switch button to the network label', async () => {
+    installWallet('0x1');
+    render(<App />);
+    const switchButton = await screen.findByRole('button', { name: `Switch to ${APP_NAME}` });
+    switchButton.focus();
+
+    // The wallet confirms the switch: the banner (and its button) goes away.
+    act(() => emitChainChanged(APP_HEX));
+
+    expect(screen.queryByRole('button', { name: /Switch to/ })).not.toBeInTheDocument();
+    expect(screen.getByText(`Network: ${APP_NAME}`)).toHaveFocus();
+  });
+
+  it("doesn't move focus when the network changes while the user is elsewhere", async () => {
+    installWallet('0x1');
+    render(<App />);
+    await screen.findByRole('region', { name: 'Wrong network' });
+    const wallet = screen.getByRole('button', { name: /Wallet|0x7099/ });
+    wallet.focus();
+
+    act(() => emitChainChanged(APP_HEX));
+    expect(wallet).toHaveFocus();
   });
 
   it('a rejected switch keeps the page usable and says so plainly', async () => {

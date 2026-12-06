@@ -559,8 +559,15 @@ button:disabled {
 
 /* Takes focus when a write settles and its button went away: a visible
    marker for keyboard users, none after a mouse click. */
-.txStatus:focus {
+.txStatus:focus,
+.networkPill:focus {
     outline: none;
+}
+
+/* The network label takes focus after a successful network switch */
+.networkPill:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
 }
 
 .txStatus:focus-visible {

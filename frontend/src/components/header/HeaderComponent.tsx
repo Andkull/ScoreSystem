@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import type { Address } from 'viem';
 import { chainConfig } from '../../blockchain/chainConfig';
 import type { WalletNotice } from '../../blockchain/errors';
@@ -37,6 +38,21 @@ export function HeaderComponent({
   network,
 }: HeaderProps) {
   const handleConnect = () => void onConnect();
+  const pillRef = useRef<HTMLSpanElement>(null);
+  const wasWrong = useRef(network?.wrongChain ?? false);
+
+  // After a successful switch the banner (and its focused Switch button)
+  // goes away: put focus on the network label, which now names the right
+  // network, rather than letting it drop to the page. Only if it was lost.
+  const wrongChain = network?.wrongChain ?? false;
+  useLayoutEffect(() => {
+    const leftWrongChain = wasWrong.current && !wrongChain;
+    wasWrong.current = wrongChain;
+    const active = document.activeElement;
+    if (leftWrongChain && (!active || active === document.body)) {
+      pillRef.current?.focus();
+    }
+  }, [wrongChain]);
 
   return (
     <header className='header'>
@@ -51,6 +67,8 @@ export function HeaderComponent({
 
         <div className='headerActions'>
           <span
+            ref={pillRef}
+            tabIndex={-1}
             className={`networkPill${network?.wrongChain ? ' wrong' : ''}`}
             title={`This app runs on ${chainConfig.chain.name} (chain ${chainConfig.chainId})`}
           >
