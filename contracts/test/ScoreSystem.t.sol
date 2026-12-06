@@ -534,7 +534,7 @@ contract ScoreSystemTest is Test {
     }
 
     /// Logs the game emitted since `vm.recordLogs()` (the test's own `emit` for expectEmit is recorded too).
-    function _gameLogCount() internal returns (uint256 count) {
+    function _gameLogCount() internal view returns (uint256 count) {
         Vm.Log[] memory logs = vm.getRecordedLogs();
         for (uint256 i; i < logs.length; ++i) {
             if (logs[i].emitter == address(game)) ++count;
@@ -920,12 +920,17 @@ contract ScoreSystemTest is Test {
         vm.warp(1_000_000 + 1 days);
         uint256 commitBlock = _commit(user1, 2, SALT);
         vm.roll(commitBlock + 300);
-        vm.warp(1_000_000 + 2 days);
+        // Exactly STREAK_WINDOW after the unrevealed commit, but 3 days after the last revealed game:
+        // the gap is measured from the unrevealed commit, so the streak survives.
+        vm.warp(1_000_000 + 1 days + game.STREAK_WINDOW());
         assertTrue(game.getPlayerData(user1).commitExpired);
+        assertEq(game.getPlayerData(user1).currentStreak, 1);
 
+        vm.recordLogs();
         vm.expectEmit(true, false, false, true, address(game));
         emit ScoreSystem.CommitForfeited(user1, commitBlock);
         _commit(user1, 3, SALT);
+        assertEq(_gameLogCount(), 2); // CommitForfeited + Committed: no StreakUpdated.
 
         ScoreSystem.PlayerView memory p = game.getPlayerData(user1);
         assertEq(p.score, game.WIN_REWARD());
@@ -934,6 +939,29 @@ contract ScoreSystemTest is Test {
         assertEq(p.bestStreak, 1);
         assertEq(p.commitBlock, block.number);
         assertFalse(p.commitExpired);
+    }
+
+    /// Mirror of the above, one second later: the gap from the unrevealed commit is too long.
+    function test_ExpiredCommitThenLateCommitResetsStreak() public {
+        _registerWithPoints(user1, 0);
+        vm.warp(1_000_000);
+        _play(user1, 1, true);
+
+        vm.warp(1_000_000 + 1 days);
+        uint256 commitBlock = _commit(user1, 2, SALT);
+        vm.roll(commitBlock + 300);
+        vm.warp(1_000_000 + 1 days + game.STREAK_WINDOW() + 1);
+        assertEq(game.getPlayerData(user1).currentStreak, 0);
+
+        vm.expectEmit(true, false, false, true, address(game));
+        emit ScoreSystem.CommitForfeited(user1, commitBlock);
+        vm.expectEmit(true, false, false, true, address(game));
+        emit ScoreSystem.StreakUpdated(user1, 0, 1);
+        _commit(user1, 3, SALT);
+
+        ScoreSystem.PlayerView memory p = game.getPlayerData(user1);
+        assertEq(p.currentStreak, 0);
+        assertEq(p.bestStreak, 1);
     }
 
     /// On anvil a day can pass in a handful of blocks. Once the cooldown is over, a new commit
@@ -1081,6 +1109,7 @@ contract ScoreSystemTest is Test {
     }
 
     /// Model of the streak rules, compared with the contract over random intervals and outcomes.
+    /// Each play is a win, a loss, or a commit that is never revealed (a loss, forfeited by the next commit).
     function testFuzz_StreakOverPlayIntervals(uint256 seed) public {
         _registerWithPoints(user1, 0);
         uint256 t = 1_000_000;
@@ -1091,7 +1120,8 @@ contract ScoreSystemTest is Test {
         for (uint256 i; i < 10; ++i) {
             uint256 r = uint256(keccak256(abi.encode(seed, i)));
             if (i > 0) t += bound(r >> 8, 1 days, 4 days);
-            bool win = r & 1 == 1;
+            uint256 outcome = r % 3; // 0 loss, 1 win, 2 never revealed
+            bool win = outcome == 1;
             vm.warp(t);
 
             // The view's effective streak before the play.
@@ -1103,7 +1133,12 @@ contract ScoreSystemTest is Test {
             if (cur > best) best = cur;
             last = t;
 
-            _play(user1, 1, win);
+            if (outcome == 2) {
+                _commit(user1, 1, SALT);
+                vm.roll(block.number + 1);
+            } else {
+                _play(user1, 1, win);
+            }
             ScoreSystem.PlayerView memory p = game.getPlayerData(user1);
             assertEq(p.currentStreak, cur);
             assertEq(p.bestStreak, best);

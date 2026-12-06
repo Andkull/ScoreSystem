@@ -61,7 +61,7 @@ Use a fresh random 32-byte salt for every game and keep it until the reveal. Gol
 
 **Unrevealed commits are losses.** A commit that is never revealed earns nothing. The next `commit` (allowed once the cooldown has passed) records it with `CommitForfeited(player, commitBlock)`, whether its window has closed or not: on Anvil a day can pass in a few blocks, so this keeps a player with a lost salt from being locked out, and forfeiting is never better than revealing. `getPlayerData(...).commitExpired` shows an expired commit before that happens.
 
-**Gas.** Gas estimation is accurate again: at reveal time the commit block's hash is fixed, so a simulation takes the same path as the mined transaction. Worst cases from `forge test --gas-report` (execution only, add 21,000 for the transaction): `commit` 92,922, `reveal` 98,267 (first win). The frontend's fixed 100k limit from `playGame` would be too low for `reveal`; #18 should drop it.
+**Gas.** Gas estimation is accurate again: at reveal time the commit block's hash is fixed, so a simulation takes the same path as the mined transaction. Worst cases from `forge test --gas-report` are execution gas only, a lower bound: `commit` 92,922, `reveal` 98,267 (first win). A real transaction adds 21,000 plus calldata, so the frontend's fixed 100k limit from `playGame` would be too low for `reveal`; #18 should drop it and use the estimate.
 
 ## 🔥 Streaks
 
