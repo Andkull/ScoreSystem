@@ -21,22 +21,43 @@ contract ScoreSystem {
     event TshirtWon(address indexed member);
     event PointsDistributed(address indexed to, uint256 amount);
 
+    /// @notice The caller is not the admin.
+    error NotAdmin();
+    /// @notice The caller has not registered.
+    error NotRegistered();
+    /// @notice The caller is already registered.
+    error AlreadyRegistered();
+    /// @notice The guess is not 1, 2 or 3.
+    error InvalidGuess(uint256 guess);
+    /// @notice The caller played less than COOLDOWN_TIME ago and can play again at `nextPlayAt` (unix seconds).
+    error CooldownActive(uint256 nextPlayAt);
+    /// @notice The receiving address `to` has not registered.
+    error ReceiverNotMember(address to);
+    /// @notice The caller has `have` points but the action needs `need`.
+    error InsufficientPoints(uint256 have, uint256 need);
+    /// @notice The caller already has a T-shirt.
+    error TshirtAlreadyClaimed();
+    /// @notice The amount is zero.
+    error ZeroAmount();
+    /// @notice The caller tried to transfer points to themselves.
+    error SelfTransfer();
+
     constructor() {
         admin = msg.sender;
     }
 
     modifier onlyAdmin() {
-        require(msg.sender == admin, "Only the admin can do this");
+        if (msg.sender != admin) revert NotAdmin();
         _;
     }
 
     modifier onlyMember() {
-        require(players[msg.sender].registered, "You must register first");
+        if (!players[msg.sender].registered) revert NotRegistered();
         _;
     }
 
     function register() external {
-        require(!players[msg.sender].registered, "You are already registered");
+        if (players[msg.sender].registered) revert AlreadyRegistered();
 
         players[msg.sender].registered = true;
         players[msg.sender].score = 0;
@@ -47,12 +68,12 @@ contract ScoreSystem {
     }
 
     function playGame(uint256 guess) external onlyMember {
-        require(guess >= 1 && guess <= 3, "Guess must be 1, 2, or 3");
+        if (guess < 1 || guess > 3) revert InvalidGuess(guess);
 
-        require(
-            players[msg.sender].lastPlayed == 0 || block.timestamp >= players[msg.sender].lastPlayed + COOLDOWN_TIME,
-            "Cooldown active: You can only play once every 24 hours"
-        );
+        uint256 lastPlayed = players[msg.sender].lastPlayed;
+        if (lastPlayed != 0 && block.timestamp < lastPlayed + COOLDOWN_TIME) {
+            revert CooldownActive(lastPlayed + COOLDOWN_TIME);
+        }
 
         players[msg.sender].lastPlayed = block.timestamp;
 
@@ -67,8 +88,11 @@ contract ScoreSystem {
     }
 
     function transferPoints(address to, uint256 amount) external onlyMember {
-        require(players[to].registered, "Receiver is not a member");
-        require(players[msg.sender].score >= amount, "Not enough points");
+        if (amount == 0) revert ZeroAmount();
+        if (to == msg.sender) revert SelfTransfer();
+        if (!players[to].registered) revert ReceiverNotMember(to);
+        uint256 score = players[msg.sender].score;
+        if (score < amount) revert InsufficientPoints(score, amount);
 
         players[msg.sender].score -= amount;
         players[to].score += amount;
@@ -77,8 +101,9 @@ contract ScoreSystem {
     }
 
     function buyTshirt() external onlyMember {
-        require(players[msg.sender].score >= TSHIRT_COST, "You do not have enough points for a T-shirt");
-        require(!players[msg.sender].wonTshirt, "You already have a T-shirt!");
+        if (players[msg.sender].wonTshirt) revert TshirtAlreadyClaimed();
+        uint256 score = players[msg.sender].score;
+        if (score < TSHIRT_COST) revert InsufficientPoints(score, TSHIRT_COST);
 
         players[msg.sender].score -= TSHIRT_COST;
         players[msg.sender].wonTshirt = true;
@@ -87,7 +112,8 @@ contract ScoreSystem {
     }
 
     function adminGivePoints(address to, uint256 amount) external onlyAdmin {
-        require(players[to].registered, "User must be registered");
+        if (amount == 0) revert ZeroAmount();
+        if (!players[to].registered) revert ReceiverNotMember(to);
         players[to].score += amount;
         emit PointsDistributed(to, amount);
     }

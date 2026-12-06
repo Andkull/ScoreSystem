@@ -56,17 +56,12 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function revertWith(reason: string) {
+// The contract's cooldown revert, as viem reports it from simulateContract.
+function cooldownRevert(nextPlayAt: bigint) {
   const data = encodeErrorResult({
-    abi: [
-      {
-        type: 'error',
-        name: 'Error',
-        inputs: [{ name: 'message', type: 'string' }],
-      },
-    ],
-    errorName: 'Error',
-    args: [reason],
+    abi: scoreSystemAbi,
+    errorName: 'CooldownActive',
+    args: [nextPlayAt],
   });
   return new ContractFunctionExecutionError(
     new ContractFunctionRevertedError({
@@ -235,11 +230,8 @@ describe('GameComponent', () => {
       expect(console.error).toHaveBeenCalledExactlyOnceWith(rejection);
     });
 
-    it("shows the contract's revert reason", async () => {
-      // Illustrative reason: it mimics the contract's text, it doesn't check it.
-      const revert = revertWith(
-        'Cooldown active: You can only play once every 24 hours',
-      );
+    it('turns a contract revert into a plain message', async () => {
+      const revert = cooldownRevert(NOW_SECONDS + 3n * 3600n + 12n * 60n);
       vi.mocked(playGame).mockRejectedValue(revert);
       const { user } = renderGame();
 
@@ -247,9 +239,7 @@ describe('GameComponent', () => {
       await user.click(playButton());
 
       expect(
-        await screen.findByText(
-          'Cooldown active: You can only play once every 24 hours',
-        ),
+        await screen.findByText('You can play again in 3h 12m'),
       ).toBeInTheDocument();
       expect(playButton()).toBeEnabled();
       expect(console.error).toHaveBeenCalledExactlyOnceWith(revert);

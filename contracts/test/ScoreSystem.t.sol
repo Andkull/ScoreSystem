@@ -46,7 +46,7 @@ contract ScoreSystemTest is Test {
 
         vm.prank(user1);
 
-        vm.expectRevert("Only the admin can do this");
+        vm.expectRevert(ScoreSystem.NotAdmin.selector);
         game.adminGivePoints(user1, 1000);
     }
 
@@ -94,7 +94,7 @@ contract ScoreSystemTest is Test {
         game.adminGivePoints(user1, 10);
 
         vm.prank(user1);
-        vm.expectRevert("Not enough points");
+        vm.expectRevert(abi.encodeWithSelector(ScoreSystem.InsufficientPoints.selector, 10, 20));
         game.transferPoints(user2, 20);
     }
 
@@ -103,7 +103,7 @@ contract ScoreSystemTest is Test {
 
         game.register();
 
-        vm.expectRevert("You are already registered");
+        vm.expectRevert(ScoreSystem.AlreadyRegistered.selector);
         game.register();
 
         vm.stopPrank();
@@ -123,7 +123,7 @@ contract ScoreSystemTest is Test {
 
         vm.prank(user1);
 
-        vm.expectRevert("Guess must be 1, 2, or 3");
+        vm.expectRevert(abi.encodeWithSelector(ScoreSystem.InvalidGuess.selector, 4));
         game.playGame(4);
     }
 
@@ -135,7 +135,7 @@ contract ScoreSystemTest is Test {
         game.playGame(1);
 
         vm.prank(user1);
-        vm.expectRevert("Cooldown active: You can only play once every 24 hours");
+        vm.expectRevert(abi.encodeWithSelector(ScoreSystem.CooldownActive.selector, block.timestamp + 1 days));
         game.playGame(2);
     }
 
@@ -150,5 +150,150 @@ contract ScoreSystemTest is Test {
 
         vm.prank(user1);
         game.playGame(2);
+    }
+
+    // --- Custom errors (#3) and zero/self transfers (#5) ---
+
+    function _registerWithPoints(address who, uint256 points) internal {
+        vm.prank(who);
+        game.register();
+        if (points > 0) game.adminGivePoints(who, points);
+    }
+
+    function test_RevertIfInvalidGuessZero() public {
+        _registerWithPoints(user1, 0);
+
+        vm.prank(user1);
+        vm.expectRevert(abi.encodeWithSelector(ScoreSystem.InvalidGuess.selector, 0));
+        game.playGame(0);
+    }
+
+    function test_RevertIfCooldownOneSecondEarly() public {
+        _registerWithPoints(user1, 0);
+        vm.prank(user1);
+        game.playGame(1);
+        uint256 nextPlayAt = block.timestamp + 1 days;
+
+        vm.warp(nextPlayAt - 1);
+        vm.prank(user1);
+        vm.expectRevert(abi.encodeWithSelector(ScoreSystem.CooldownActive.selector, nextPlayAt));
+        game.playGame(2);
+    }
+
+    function test_RevertIfUnregisteredPlays() public {
+        vm.prank(user1);
+        vm.expectRevert(ScoreSystem.NotRegistered.selector);
+        game.playGame(1);
+    }
+
+    function test_RevertIfUnregisteredTransfers() public {
+        _registerWithPoints(user2, 0);
+
+        vm.prank(user1);
+        vm.expectRevert(ScoreSystem.NotRegistered.selector);
+        game.transferPoints(user2, 1);
+    }
+
+    function test_RevertIfUnregisteredBuysTshirt() public {
+        vm.prank(user1);
+        vm.expectRevert(ScoreSystem.NotRegistered.selector);
+        game.buyTshirt();
+    }
+
+    function test_RevertIfReceiverNotMember() public {
+        _registerWithPoints(user1, 100);
+
+        vm.prank(user1);
+        vm.expectRevert(abi.encodeWithSelector(ScoreSystem.ReceiverNotMember.selector, user2));
+        game.transferPoints(user2, 10);
+    }
+
+    function test_RevertIfAdminGivesToNonMember() public {
+        vm.expectRevert(abi.encodeWithSelector(ScoreSystem.ReceiverNotMember.selector, user1));
+        game.adminGivePoints(user1, 10);
+    }
+
+    function test_RevertIfNotEnoughPointsForTshirt() public {
+        _registerWithPoints(user1, 49);
+
+        vm.prank(user1);
+        vm.expectRevert(abi.encodeWithSelector(ScoreSystem.InsufficientPoints.selector, 49, 50));
+        game.buyTshirt();
+    }
+
+    function test_RevertIfTshirtAlreadyClaimed() public {
+        _registerWithPoints(user1, 100);
+        vm.prank(user1);
+        game.buyTshirt();
+
+        vm.prank(user1);
+        vm.expectRevert(ScoreSystem.TshirtAlreadyClaimed.selector);
+        game.buyTshirt();
+    }
+
+    function test_RevertIfZeroTransfer() public {
+        _registerWithPoints(user1, 100);
+        _registerWithPoints(user2, 0);
+
+        vm.prank(user1);
+        vm.expectRevert(ScoreSystem.ZeroAmount.selector);
+        game.transferPoints(user2, 0);
+    }
+
+    function test_RevertIfSelfTransfer() public {
+        _registerWithPoints(user1, 100);
+
+        vm.prank(user1);
+        vm.expectRevert(ScoreSystem.SelfTransfer.selector);
+        game.transferPoints(user1, 10);
+    }
+
+    function test_RevertIfZeroSelfTransfer() public {
+        // The exact case from #5: nothing moves and no event is emitted.
+        _registerWithPoints(user1, 0);
+
+        vm.prank(user1);
+        vm.expectRevert(ScoreSystem.ZeroAmount.selector);
+        game.transferPoints(user1, 0);
+    }
+
+    function test_RevertIfAdminGivesZero() public {
+        _registerWithPoints(user1, 0);
+
+        vm.expectRevert(ScoreSystem.ZeroAmount.selector);
+        game.adminGivePoints(user1, 0);
+    }
+
+    function test_TransferEmitsEvent() public {
+        _registerWithPoints(user1, 100);
+        _registerWithPoints(user2, 0);
+
+        vm.expectEmit(true, true, false, true, address(game));
+        emit ScoreSystem.PointsTransferred(user1, user2, 40);
+        vm.prank(user1);
+        game.transferPoints(user2, 40);
+    }
+
+    /// Any amount up to the balance moves exactly; above it reverts with both numbers.
+    function testFuzz_TransferPoints(uint256 balance, uint256 amount) public {
+        balance = bound(balance, 1, type(uint128).max);
+        amount = bound(amount, 1, type(uint256).max);
+        _registerWithPoints(user1, balance);
+        _registerWithPoints(user2, 0);
+
+        vm.prank(user1);
+        if (amount > balance) {
+            vm.expectRevert(abi.encodeWithSelector(ScoreSystem.InsufficientPoints.selector, balance, amount));
+            game.transferPoints(user2, amount);
+            amount = 0;
+        } else {
+            game.transferPoints(user2, amount);
+        }
+
+        (uint256 score1,,,) = game.getPlayerData(user1);
+        (uint256 score2,,,) = game.getPlayerData(user2);
+        assertEq(score1, balance - amount);
+        assertEq(score2, amount);
+        assertEq(score1 + score2, balance);
     }
 }
