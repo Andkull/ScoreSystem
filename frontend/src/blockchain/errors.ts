@@ -17,7 +17,11 @@ const customErrorMessages: {
     nowMs: number,
   ) => string;
 } = {
-  NotAdmin: () => "Only the admin can do this.",
+  // OpenZeppelin Ownable2Step's errors, inherited by ScoreSystem.
+  OwnableUnauthorizedAccount: () => "Only the admin can do this.",
+  OwnableInvalidOwner: () => "That address can't become the admin.",
+  GrantTooLarge: ([, max]) => `You can award at most ${max} points at a time.`,
+  RenounceDisabled: () => "Admin rights can't be given up, only handed over.",
   NotRegistered: () => "Register in your profile first.",
   AlreadyRegistered: () => "You're already registered.",
   InvalidGuess: () => "Pick a number between 1 and 3.",

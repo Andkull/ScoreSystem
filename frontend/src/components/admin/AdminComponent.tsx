@@ -10,10 +10,13 @@ import { ShieldIcon } from '../ui/Icons';
 
 type AdminProps = {
   onGiven: () => Promise<void>;
+  // The contract's MAX_ADMIN_GRANT; undefined while the config loads, and the
+  // contract enforces it regardless.
+  maxGrant?: bigint;
 };
 
 // Only rendered for the contract admin; the contract enforces it regardless.
-export function AdminComponent({ onGiven }: AdminProps) {
+export function AdminComponent({ onGiven, maxGrant }: AdminProps) {
   const [memberInput, setMemberInput] = useState('');
   const [amountInput, setAmountInput] = useState('');
   const [given, setGiven] = useState<{ to: Address; amount: bigint }>();
@@ -25,11 +28,16 @@ export function AdminComponent({ onGiven }: AdminProps) {
     error: memberError,
   } = useMemberLookup(memberInput);
 
-  const amount = parsePoints(amountInput);
+  const parsed = parsePoints(amountInput);
+  const overLimit =
+    parsed !== undefined && maxGrant !== undefined && parsed > maxGrant;
+  const amount = overLimit ? undefined : parsed;
   const amountError =
-    amountInput.trim() && amount === undefined
+    amountInput.trim() && parsed === undefined
       ? 'Enter a whole number of points greater than 0.'
-      : undefined;
+      : overLimit
+        ? `You can award at most ${maxGrant} points at a time.`
+        : undefined;
 
   const canGive = member !== undefined && amount !== undefined && !giveTx.pending;
 
@@ -60,8 +68,9 @@ export function AdminComponent({ onGiven }: AdminProps) {
       />
 
       <p className='description'>
-        Award points to any registered member. Only you, the contract admin,
-        can see this panel.
+        Award points to any registered member
+        {maxGrant !== undefined && `, up to ${maxGrant} points per award`}. Only
+        you, the contract admin, can see this panel.
       </p>
 
       <div className='adminFields'>
@@ -93,6 +102,7 @@ export function AdminComponent({ onGiven }: AdminProps) {
             id='adminAmount'
             type='number'
             min='1'
+            max={maxGrant?.toString()}
             step='1'
             placeholder='Amount of points'
             value={amountInput}

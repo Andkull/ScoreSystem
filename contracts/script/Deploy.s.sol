@@ -28,7 +28,7 @@ contract DeployScoreSystem is Script {
         vm.stopBroadcast();
 
         console.log("ScoreSystem deployed at:", address(game));
-        console.log("Admin:", msg.sender);
+        console.log("Owner:", msg.sender);
 
         string memory path = _deploymentPath();
         _writeDeployment(path, address(game), deployBlock);
