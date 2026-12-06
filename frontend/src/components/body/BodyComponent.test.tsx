@@ -11,6 +11,8 @@ import { usePlayerData } from '../../hooks/usePlayerData';
 import {
   AWAITING_WALLET,
   controlledWrite,
+  expectBusy,
+  expectSendable,
   REJECTED,
   TX_HASH,
   userRejection,
@@ -324,7 +326,7 @@ describe('BodyComponent registration', () => {
 
     await user.click(registerButton());
     expect(screen.getByRole('status')).toHaveTextContent(AWAITING_WALLET);
-    expect(registerButton()).toBeDisabled();
+    expectBusy(registerButton());
     expect(registerButton()).toHaveTextContent('Registering...');
 
     write.submit();
@@ -348,7 +350,7 @@ describe('BodyComponent registration', () => {
 
     expect(await screen.findByText(REJECTED)).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent(REJECTED);
-    expect(registerButton()).toBeEnabled();
+    expectSendable(registerButton());
     expect(registerButton()).toHaveTextContent('Register to play');
   });
 });

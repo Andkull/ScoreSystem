@@ -3,6 +3,10 @@ import type { Hash } from 'viem';
 import type { TxState } from '../../hooks/useTransaction';
 import { shortenAddress } from '../../utils/format';
 
+function assertNever(value: never): never {
+  throw new Error(`Unhandled transaction phase: ${JSON.stringify(value)}`);
+}
+
 type TxStatusProps = {
   state: TxState<unknown>;
   // What a confirmed write did, in the card's words. Text is shown as a
@@ -104,7 +108,9 @@ export function TxStatus({
             // each failed check even though the text is the same.
             <p key={state.failedChecks} className='txHint'>
               Still not confirmed. Check again in a moment. If your wallet
-              shows it was cancelled or replaced, reload the page.
+              shows it was cancelled or replaced, reload the page. Check your
+              wallet's activity before sending it again: it may still go
+              through.
             </p>
           )}
         </>
@@ -122,6 +128,9 @@ export function TxStatus({
       assertive = <p className='txError'>{state.message}</p>;
       hash = state.hash;
       break;
+    default:
+      // A new phase must be handled here, not render nothing.
+      assertNever(state);
   }
 
   return (

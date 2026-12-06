@@ -23,15 +23,19 @@ export class TransactionRevertedError extends UserFacingError {
 
 // The wallet cancelled or replaced it with a different transaction, so the
 // one the app sent never ran. (A sped-up, "repriced" one is the same write.)
+// `hash` is the transaction that ran in its place (shown on the card, since
+// the replaced one never will); `replacedHash` is the one the app sent.
 export class TransactionReplacedError extends UserFacingError {
   override name = "TransactionReplacedError";
   readonly hash: Hash;
+  readonly replacedHash: Hash;
 
-  constructor(hash: Hash) {
+  constructor(hash: Hash, replacedHash: Hash) {
     super(
       "This transaction was cancelled or replaced in your wallet, so it didn't go through.",
     );
     this.hash = hash;
+    this.replacedHash = replacedHash;
   }
 }
 

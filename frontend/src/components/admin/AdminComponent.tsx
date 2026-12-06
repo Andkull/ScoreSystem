@@ -47,8 +47,12 @@ export function AdminComponent({ account, onGiven, maxGrant }: AdminProps) {
         ? `You can award at most ${maxGrant} points at a time.`
         : undefined;
 
-  const canGive =
-    member !== undefined && validAmount !== undefined && giveTx.canRun;
+  const formValid = member !== undefined && validAmount !== undefined;
+  // Busy (a write in flight or unconfirmed): aria-disabled rather than
+  // disabled, so keyboard focus stays on the button; `disabled` is for
+  // invalid input only.
+  const busy = !giveTx.canRun;
+  const canGive = formValid && !busy;
   const memberOk = member !== undefined && memberData !== undefined;
 
   async function handleGive(event: FormEvent) {
@@ -58,7 +62,7 @@ export function AdminComponent({ account, onGiven, maxGrant }: AdminProps) {
     const given = { to: member, amount: validAmount };
     const done = await giveTx.run(
       async (tx) => {
-        await adminGivePoints(member, validAmount, tx.onSubmitted);
+        await adminGivePoints(account, member, validAmount, tx.onSubmitted);
         return given;
       },
       // Refreshes every player on screen, including the member looked up here.
@@ -148,7 +152,8 @@ export function AdminComponent({ account, onGiven, maxGrant }: AdminProps) {
       <button
         type='submit'
         className='primaryButton'
-        disabled={!canGive}
+        disabled={!formValid}
+        aria-disabled={busy || undefined}
         aria-describedby={giveTx.sendDescription}
       >
         {giveTx.pending && <span className='spinner' aria-hidden='true' />}

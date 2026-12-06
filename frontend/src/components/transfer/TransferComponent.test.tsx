@@ -11,6 +11,8 @@ import { useMemberLookup } from '../../hooks/useMemberLookup';
 import {
   AWAITING_WALLET,
   controlledWrite,
+  expectBusy,
+  expectSendable,
   REJECTED,
   TX_HASH,
   userRejection,
@@ -61,7 +63,7 @@ describe('TransferComponent transaction lifecycle', () => {
     await user.click(sendButton());
 
     expect(screen.getByRole('status')).toHaveTextContent(AWAITING_WALLET);
-    expect(sendButton()).toBeDisabled();
+    expectBusy(sendButton());
     expect(sendButton()).toHaveTextContent('Transferring...');
 
     write.submit();
@@ -74,6 +76,7 @@ describe('TransferComponent transaction lifecycle', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Sent 5 points to 0x3C44...93BC.');
     expect(transferPoints).toHaveBeenCalledExactlyOnceWith(
+      ADDRESS,
       MEMBER,
       5n,
       expect.any(Function),
@@ -113,7 +116,7 @@ describe('TransferComponent transaction lifecycle', () => {
 
   it('blocks a resend while the first transfer is unconfirmed, until Check again finds it', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    vi.mocked(transferPoints).mockImplementation(async (_to, _amount, onSubmitted) => {
+    vi.mocked(transferPoints).mockImplementation(async (_from, _to, _amount, onSubmitted) => {
       onSubmitted?.(TX_HASH);
       throw new ReceiptUnavailableError(TX_HASH, new Error('timeout'));
     });
@@ -125,14 +128,16 @@ describe('TransferComponent transaction lifecycle', () => {
     expect(
       await screen.findByText(/couldn't confirm the transaction yet/),
     ).toBeInTheDocument();
-    expect(sendButton()).toBeDisabled();
+    expectBusy(sendButton());
     expect(sendButton()).toHaveAccessibleDescription(
       "Sending again is paused so it isn't sent twice.",
     );
     // Editing the form doesn't unblock it: the first one may still land.
     await user.type(screen.getByLabelText('Amount'), '1');
     expect(screen.getByText(/couldn't confirm the transaction yet/)).toBeInTheDocument();
-    expect(sendButton()).toBeDisabled();
+    expectBusy(sendButton());
+    // Enter in the form doesn't send either.
+    await user.type(screen.getByLabelText('Amount'), '{Enter}');
     expect(transferPoints).toHaveBeenCalledOnce();
 
     vi.mocked(findTransactionReceipt).mockResolvedValue({
@@ -144,13 +149,13 @@ describe('TransferComponent transaction lifecycle', () => {
       await screen.findByText('Sent 5 points to 0x3C44...93BC.'),
     ).toBeInTheDocument();
     expect(findTransactionReceipt).toHaveBeenCalledExactlyOnceWith(TX_HASH);
-    expect(sendButton()).toBeEnabled();
+    expectSendable(sendButton());
     expect(sendButton()).not.toHaveAccessibleDescription();
   });
 
   it('stays blocked after the card remounts for the same account', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    vi.mocked(transferPoints).mockImplementation(async (_to, _amount, onSubmitted) => {
+    vi.mocked(transferPoints).mockImplementation(async (_from, _to, _amount, onSubmitted) => {
       onSubmitted?.(TX_HASH);
       throw new ReceiptUnavailableError(TX_HASH, new Error('timeout'));
     });

@@ -31,12 +31,22 @@ export function usePlayerData(address?: Address) {
     error: shownError ? getErrorMessage(shownError) : undefined,
     // Resolves once fresh data has reached the components, so callers such as
     // useTransaction keep buttons pending until the screen is up to date.
-    refresh: async () => {
-      await queryClient.invalidateQueries({ queryKey: PLAYERS_KEY });
-      // invalidateQueries resolves when the cache is fresh, but observers are
-      // notified on the notify manager's next batch. Queue behind it. This
-      // relies on TanStack's notify ordering; usePlayerData.test.ts guards it.
-      await new Promise<void>((resolve) => notifyManager.schedule(resolve));
+    // Rejects if a refetch failed (so useTransaction can say the page didn't
+    // refresh), unless `throwOnError` is false: the profile's Retry shows a
+    // failed read through `error` instead.
+    refresh: async ({ throwOnError = true }: { throwOnError?: boolean } = {}) => {
+      try {
+        await queryClient.invalidateQueries(
+          { queryKey: PLAYERS_KEY },
+          { throwOnError },
+        );
+      } finally {
+        // invalidateQueries settles when the cache is updated, but observers
+        // are notified on the notify manager's next batch. Queue behind it,
+        // so a failure is on screen too before this rejects. This relies on
+        // TanStack's notify ordering; usePlayerData.test.ts guards it.
+        await new Promise<void>((resolve) => notifyManager.schedule(resolve));
+      }
     },
   };
 }

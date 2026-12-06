@@ -465,7 +465,7 @@ describe('useTransaction', () => {
   it('takes the hash from a replaced-transaction error', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { result } = renderHook(() => useTransaction<string>());
-    const error = new TransactionReplacedError(HASH);
+    const error = new TransactionReplacedError(HASH, `0x${'ef'.repeat(32)}`);
 
     await act(async () => {
       await result.current.run(async () => {
@@ -685,6 +685,123 @@ describe('useTransaction', () => {
 
       act(() => action.resolve('done'));
       await waitFor(() => expect(result.current.canRun).toBe(true));
+    });
+
+    it('a card remounted mid-run shows the write in flight, then its outcome', async () => {
+      const first = renderHook(() => useTransaction<string>(A));
+      const action = deferred<string>();
+      let ctx!: TxContext;
+      act(() => {
+        void first.result.current.run((tx) => {
+          ctx = tx;
+          return action.promise;
+        });
+      });
+      act(() => ctx.onSubmitted(HASH));
+      first.unmount();
+
+      const { result } = renderHook(() => useTransaction<string>(A));
+      expect(result.current.status).toEqual({ phase: 'pending', hash: HASH });
+      expect(result.current.pending).toBe(true);
+
+      await act(async () => {
+        action.resolve('done');
+      });
+      await waitFor(() =>
+        expect(result.current.status).toEqual({
+          phase: 'confirmed',
+          hash: HASH,
+          result: 'done',
+        }),
+      );
+      expect(result.current.pending).toBe(false);
+      expect(result.current.canRun).toBe(true);
+    });
+
+    it('a card remounted mid-run shows a rejected prompt', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const first = renderHook(() => useTransaction<string>(A));
+      const action = deferred<string>();
+      act(() => {
+        void first.result.current.run(() => action.promise);
+      });
+      first.unmount();
+
+      const { result } = renderHook(() => useTransaction<string>(A));
+      expect(result.current.status).toEqual({ phase: 'wallet' });
+
+      await act(async () => {
+        action.reject(new UserRejectedRequestError(new Error('User denied')));
+      });
+      await waitFor(() => expect(result.current.status.phase).toBe('rejected'));
+      expect(result.current.canRun).toBe(true);
+    });
+
+    it('a card remounted mid-Check again shows the check, then its outcome', async () => {
+      const { unmount } = await renderUnconfirmed(() => 'from receipt', A);
+      const lookup = deferred<TransactionReceipt | undefined>();
+      vi.mocked(findTransactionReceipt).mockReturnValue(lookup.promise);
+      const { result: firstResult } = renderHook(() => useTransaction<string>(A));
+      let check!: Promise<void>;
+      act(() => {
+        check = firstResult.current.checkAgain();
+      });
+      unmount();
+
+      const { result } = renderHook(() => useTransaction<string>(A));
+      expect(result.current.checking).toBe(true);
+
+      await act(async () => {
+        lookup.resolve(minedReceipt('success'));
+        await check;
+      });
+      expect(result.current.status).toEqual({
+        phase: 'confirmed',
+        hash: HASH,
+        result: 'from receipt',
+      });
+      expect(result.current.checking).toBe(false);
+      expect(result.current.canRun).toBe(true);
+    });
+
+    it('keeps a settled outcome across a remount until reset() or a new run', async () => {
+      const first = renderHook(() => useTransaction<string>(A));
+      await act(async () => {
+        await first.result.current.run(async () => 'done');
+      });
+      first.unmount();
+
+      const { result } = renderHook(() => useTransaction<string>(A));
+      expect(result.current.status).toEqual({ phase: 'confirmed', result: 'done' });
+
+      act(() => result.current.reset());
+      expect(result.current.status).toEqual({ phase: 'idle' });
+    });
+  });
+
+  it("doesn't refresh after an unconfirmed write, so Check again isn't blocked by it", async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { result } = renderHook(() => useTransaction<string>());
+    // A refresh that would never finish (a stalled RPC).
+    const onSettled = vi.fn(() => new Promise<void>(() => {}));
+
+    await act(async () => {
+      await result.current.run(async ({ onSubmitted }) => {
+        onSubmitted(HASH);
+        throw new ReceiptUnavailableError(HASH, new Error('timeout'));
+      }, onSettled);
+    });
+    expect(onSettled).not.toHaveBeenCalled();
+    expect(result.current.pending).toBe(false);
+
+    vi.mocked(findTransactionReceipt).mockResolvedValue(undefined);
+    await act(async () => {
+      await result.current.checkAgain();
+    });
+    expect(findTransactionReceipt).toHaveBeenCalledOnce();
+    expect(result.current.status).toMatchObject({
+      phase: 'unconfirmed',
+      failedChecks: 1,
     });
   });
 });

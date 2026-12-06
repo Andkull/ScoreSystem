@@ -6,6 +6,7 @@ import { buyTshirt } from '../../blockchain/contractFunctions';
 import {
   AWAITING_WALLET,
   controlledWrite,
+  expectBusy,
   REJECTED,
   TX_HASH,
   userRejection,
@@ -42,7 +43,7 @@ describe('RewardComponent transaction lifecycle', () => {
 
     await user.click(buyButton());
     expect(screen.getByRole('status')).toHaveTextContent(AWAITING_WALLET);
-    expect(buyButton()).toBeDisabled();
+    expectBusy(buyButton());
     expect(buyButton()).toHaveTextContent('Buying...');
 
     write.submit();
@@ -54,7 +55,7 @@ describe('RewardComponent transaction lifecycle', () => {
       await screen.findByText('T-shirt claimed! 50 points spent.'),
     ).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('T-shirt claimed! 50 points spent.');
-    expect(buyTshirt).toHaveBeenCalledExactlyOnceWith(expect.any(Function));
+    expect(buyTshirt).toHaveBeenCalledExactlyOnceWith(ADDRESS, expect.any(Function));
     expect(onPurchased).toHaveBeenCalledOnce();
   });
 

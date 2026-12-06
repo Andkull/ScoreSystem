@@ -1,4 +1,5 @@
 import { act } from '@testing-library/react';
+import { expect } from 'vitest';
 import { UserRejectedRequestError, type Hash } from 'viem';
 import type { OnSubmitted } from '../blockchain/contractFunctions';
 
@@ -38,4 +39,17 @@ export function controlledWrite<T>() {
     resolve,
     reject,
   };
+}
+
+// A send button while its write is in flight or unconfirmed: aria-disabled,
+// not disabled, so it keeps keyboard focus (and its handler ignores clicks).
+export function expectBusy(button: HTMLElement) {
+  expect(button).toBeEnabled();
+  expect(button).toHaveAttribute('aria-disabled', 'true');
+}
+
+// A send button that can send again.
+export function expectSendable(button: HTMLElement) {
+  expect(button).toBeEnabled();
+  expect(button).not.toHaveAttribute('aria-disabled');
 }

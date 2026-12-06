@@ -1,10 +1,12 @@
 import {
+  isAddressEqual,
   parseEventLogs,
   TransactionReceiptNotFoundError,
   type Address,
   type Hash,
   type ReplacementReturnType,
   type TransactionReceipt,
+  type WaitForTransactionReceiptParameters,
 } from "viem";
 import { publicClient, getWalletClient } from "./viem";
 import { scoreSystemAddress } from "./contract";
@@ -68,15 +70,40 @@ export async function connectWallet(): Promise<Address> {
   return account;
 }
 
-async function getSigner() {
+// `expected` is the account the UI shows (and keys the write under, see
+// pendingWrites). If the wallet has switched accounts before the UI caught up,
+// nothing is sent: the write would come from another account than the one
+// whose card guards it against a second send.
+async function getSigner(expected: Address | undefined) {
+  if (!expected) throw new UserFacingError("Connect your wallet first");
   const wallet = getWalletClient();
   const [account] = await wallet.getAddresses();
   if (!account) throw new UserFacingError("Connect your wallet first");
+  if (!isAddressEqual(account, expected)) {
+    throw new UserFacingError("Your wallet switched accounts. Try again.");
+  }
   return { wallet, account };
 }
 
 // Called once the wallet has sent the transaction, before it is mined.
 export type OnSubmitted = (hash: Hash) => void;
+
+// The sent transaction's sender, nonce and fields, so the wait can still find
+// a replacement if the node drops this one before the wait first reads it.
+// Best effort: without them viem still detects most replacements by hash.
+async function replacementOf(
+  hash: Hash,
+): Promise<WaitForTransactionReceiptParameters["replacement"]> {
+  try {
+    const { from, nonce, to, input, value } = await publicClient.getTransaction({
+      hash,
+    });
+    return { from, nonce, to, input, value };
+  } catch (err) {
+    console.warn("Couldn't look up the sent transaction", hash, err);
+    return undefined;
+  }
+}
 
 async function waitForConfirmation(
   hash: Hash,
@@ -86,9 +113,11 @@ async function waitForConfirmation(
   let current = hash;
   let replacement: ReplacementReturnType | undefined;
   let receipt: TransactionReceipt;
+  const sent = await replacementOf(hash);
   try {
     receipt = await publicClient.waitForTransactionReceipt({
       hash,
+      ...(sent ? { replacement: sent } : {}),
       // viem follows a replacement and resolves with its receipt.
       onReplaced(replaced) {
         replacement = replaced;
@@ -104,7 +133,7 @@ async function waitForConfirmation(
     throw new ReceiptUnavailableError(current, err);
   }
   if (replacement && replacement.reason !== "repriced") {
-    throw new TransactionReplacedError(hash);
+    throw new TransactionReplacedError(replacement.transaction.hash, hash);
   }
   if (receipt.status === "reverted") {
     throw new TransactionRevertedError(current, receipt);
@@ -125,12 +154,16 @@ export async function findTransactionReceipt(
   }
 }
 
-// Every write simulates first so reverts surface with the contract's reason
+// Every write checks the wallet still sends from `from` (the account on
+// screen), simulates so reverts surface with the contract's reason
 // before the wallet prompts, then waits for the transaction to be mined.
 // `onSubmitted` reports the hash in between, for the pending state.
 
-export async function registerPlayer(onSubmitted?: OnSubmitted) {
-  const { wallet, account } = await getSigner();
+export async function registerPlayer(
+  from: Address | undefined,
+  onSubmitted?: OnSubmitted,
+) {
+  const { wallet, account } = await getSigner(from);
   const { request } = await publicClient.simulateContract({
     ...scoreSystem,
     functionName: "register",
@@ -140,11 +173,12 @@ export async function registerPlayer(onSubmitted?: OnSubmitted) {
 }
 
 export async function adminGivePoints(
+  from: Address | undefined,
   to: Address,
   amount: bigint,
   onSubmitted?: OnSubmitted,
 ) {
-  const { wallet, account } = await getSigner();
+  const { wallet, account } = await getSigner(from);
   const { request } = await publicClient.simulateContract({
     ...scoreSystem,
     functionName: "adminGivePoints",
@@ -154,8 +188,11 @@ export async function adminGivePoints(
   return waitForConfirmation(await wallet.writeContract(request), onSubmitted);
 }
 
-export async function buyTshirt(onSubmitted?: OnSubmitted) {
-  const { wallet, account } = await getSigner();
+export async function buyTshirt(
+  from: Address | undefined,
+  onSubmitted?: OnSubmitted,
+) {
+  const { wallet, account } = await getSigner(from);
   const { request } = await publicClient.simulateContract({
     ...scoreSystem,
     functionName: "buyTshirt",
@@ -165,11 +202,12 @@ export async function buyTshirt(onSubmitted?: OnSubmitted) {
 }
 
 export async function transferPoints(
+  from: Address | undefined,
   to: Address,
   amount: bigint,
   onSubmitted?: OnSubmitted,
 ) {
-  const { wallet, account } = await getSigner();
+  const { wallet, account } = await getSigner(from);
   const { request } = await publicClient.simulateContract({
     ...scoreSystem,
     functionName: "transferPoints",
@@ -180,10 +218,11 @@ export async function transferPoints(
 }
 
 export async function playGame(
+  from: Address | undefined,
   guess: bigint,
   onSubmitted?: OnSubmitted,
 ): Promise<GameResult> {
-  const { wallet, account } = await getSigner();
+  const { wallet, account } = await getSigner(from);
   const { request } = await publicClient.simulateContract({
     ...scoreSystem,
     functionName: "playGame",
@@ -202,11 +241,12 @@ export async function playGame(
 
 // The game's outcome from its mined receipt (also used by "Check again").
 export function readGameResult(receipt: TransactionReceipt): GameResult {
+  // Only this contract's event: another contract could emit one too.
   const [event] = parseEventLogs({
     abi: scoreSystemAbi,
     eventName: "GamePlayed",
     logs: receipt.logs,
-  });
+  }).filter((log) => isAddressEqual(log.address, scoreSystemAddress));
   if (!event) {
     throw new ResultUnreadableError(
       receipt.transactionHash,

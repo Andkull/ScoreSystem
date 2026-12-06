@@ -7,6 +7,8 @@ import { useMemberLookup } from '../../hooks/useMemberLookup';
 import {
   AWAITING_WALLET,
   controlledWrite,
+  expectBusy,
+  expectSendable,
   REJECTED,
   TX_HASH,
   userRejection,
@@ -21,11 +23,12 @@ vi.mock('../../hooks/useMemberLookup', () => ({
   useMemberLookup: vi.fn(),
 }));
 
+const ADMIN = '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266';
 const MEMBER = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC';
 
 function renderAdmin(maxGrant: bigint) {
   const onGiven = vi.fn(async () => {});
-  render(<AdminComponent onGiven={onGiven} maxGrant={maxGrant} />);
+  render(<AdminComponent account={ADMIN} onGiven={onGiven} maxGrant={maxGrant} />);
   return { onGiven, user: userEvent.setup() };
 }
 
@@ -124,6 +127,7 @@ describe('AdminComponent', () => {
     await user.click(giveButton());
 
     expect(adminGivePoints).toHaveBeenCalledExactlyOnceWith(
+      ADMIN,
       MEMBER,
       50n,
       expect.any(Function),
@@ -143,7 +147,7 @@ describe('AdminComponent', () => {
       await user.type(amountInput(), '10');
       await user.click(giveButton());
       expect(screen.getByRole('status')).toHaveTextContent(AWAITING_WALLET);
-      expect(screen.getByRole('button', { name: /giving/i })).toBeDisabled();
+      expectBusy(screen.getByRole('button', { name: /giving/i }));
 
       write.submit();
       expect(screen.getByRole('status')).toHaveTextContent(WAITING);
@@ -166,7 +170,7 @@ describe('AdminComponent', () => {
 
       expect(await screen.findByText(REJECTED)).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent(REJECTED);
-      expect(giveButton()).toBeEnabled();
+      expectSendable(giveButton());
       expect(amountInput()).toHaveValue(10);
     });
   });

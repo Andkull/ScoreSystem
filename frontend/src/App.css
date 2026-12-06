@@ -415,7 +415,7 @@ code {
     color: white;
 }
 
-.primaryButton:hover:not(:disabled) {
+.primaryButton:hover:not(:disabled):not([aria-disabled='true']) {
     filter: brightness(1.1);
     transform: translateY(-1px);
 }
@@ -426,7 +426,7 @@ code {
     color: var(--text);
 }
 
-.secondaryButton:hover:not(:disabled) {
+.secondaryButton:hover:not(:disabled):not([aria-disabled='true']) {
     border-color: #3b4557;
 }
 
@@ -534,10 +534,12 @@ button:disabled {
     margin-top: 10px;
 }
 
-/* Busy but still focusable (see RetryButton): look like :disabled */
-.secondaryButton[aria-disabled='true'] {
+/* Busy but still focusable (Retry, Check again, a card's send button while
+   its write is in flight): look like :disabled */
+button[aria-disabled='true'] {
     cursor: not-allowed;
     opacity: 0.4;
+    box-shadow: none;
 }
 
 /* Focus lands here after a successful retry; it's a landmark, not a control */

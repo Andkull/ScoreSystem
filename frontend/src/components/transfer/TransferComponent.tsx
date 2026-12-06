@@ -50,12 +50,16 @@ export function TransferComponent({
     amountError = `You only have ${score.toString()} points.`;
   }
 
-  const canTransfer =
+  const formValid =
     registered &&
     recipient !== undefined &&
     amount !== undefined &&
-    amount <= score &&
-    transferTx.canRun;
+    amount <= score;
+  // Busy (a write in flight or unconfirmed): aria-disabled rather than
+  // disabled, so keyboard focus stays on the button; `disabled` is for
+  // invalid input only.
+  const busy = !transferTx.canRun;
+  const canTransfer = formValid && !busy;
 
   async function handleTransfer(event: FormEvent) {
     event.preventDefault();
@@ -64,7 +68,7 @@ export function TransferComponent({
     const transfer = { to: recipient, amount };
     const done = await transferTx.run(
       async (tx) => {
-        await transferPoints(recipient, amount, tx.onSubmitted);
+        await transferPoints(address, recipient, amount, tx.onSubmitted);
         return transfer;
       },
       onTransferred,
@@ -133,7 +137,8 @@ export function TransferComponent({
       <button
         type='submit'
         className='primaryButton'
-        disabled={!canTransfer}
+        disabled={!formValid}
+        aria-disabled={busy || undefined}
         aria-describedby={transferTx.sendDescription}
       >
         {transferTx.pending && <span className='spinner' aria-hidden='true' />}

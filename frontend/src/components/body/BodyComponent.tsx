@@ -137,7 +137,7 @@ export function BodyComponent({ address }: BodyProps) {
     retried.current = true;
     setPlayerRetrying(true);
     try {
-      await refresh();
+      await refresh({ throwOnError: false });
     } catch (error) {
       // A failed read shows through playerError; this catches anything else.
       console.error('Player data retry failed', error);
@@ -162,7 +162,9 @@ export function BodyComponent({ address }: BodyProps) {
         : { text: 'Not registered', tone: 'warning' };
 
   async function handleRegister() {
-    await registerTx.run((tx) => registerPlayer(tx.onSubmitted), refresh);
+    // Busy: the button is aria-disabled (not disabled) so it keeps focus.
+    if (!registerTx.canRun) return;
+    await registerTx.run((tx) => registerPlayer(address, tx.onSubmitted), refresh);
   }
 
   return (
@@ -246,7 +248,7 @@ export function BodyComponent({ address }: BodyProps) {
           {address && player && !registered && (
             <button
               className='primaryButton fullWidth'
-              disabled={!registerTx.canRun}
+              aria-disabled={!registerTx.canRun || undefined}
               aria-describedby={registerTx.sendDescription}
               onClick={handleRegister}
             >

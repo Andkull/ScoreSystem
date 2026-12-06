@@ -231,7 +231,7 @@ describe('TxStatus', () => {
         <TxStatus state={{ ...UNCONFIRMED, failedChecks: 1 }} onCheckAgain={vi.fn()} />,
       );
       expect(screen.getByRole('status')).toHaveTextContent(
-        'Still not confirmed. Check again in a moment. If your wallet shows it was cancelled or replaced, reload the page.',
+        "Still not confirmed. Check again in a moment. If your wallet shows it was cancelled or replaced, reload the page. Check your wallet's activity before sending it again: it may still go through.",
       );
     });
 

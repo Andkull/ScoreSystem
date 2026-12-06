@@ -1,4 +1,4 @@
-import { useId, useState, useSyncExternalStore } from "react";
+import { useId, useSyncExternalStore } from "react";
 import type { Hash, TransactionReceipt } from "viem";
 import { findTransactionReceipt } from "../blockchain/contractFunctions";
 import { getErrorMessage, isUserRejection } from "../blockchain/errors";
@@ -95,37 +95,37 @@ function unconfirmedState<T>(write: UnconfirmedWrite): TxState<T> {
 // while the page still shows pre-transaction data. `status` moves to its
 // outcome as soon as the write settles. Cards gate sending on `canRun`.
 //
-// `key` (see writeKey: account + kind of write) keeps a write in flight or
-// unconfirmed in module memory, so a remount (e.g. switching accounts away
-// and back) still blocks a second send. Without a key the hook keeps it for
-// its own lifetime only.
+// The whole lifecycle lives in the pending-writes store under `key` (see
+// writeKey: account + kind of write), so a card that remounts (e.g. switching
+// accounts away and back) still shows the write in flight, then its outcome,
+// and still blocks a second send. Without a key it is kept under an id of
+// this hook instance, i.e. for its own lifetime only.
 export function useTransaction<T = unknown>(key?: string) {
   const localId = useId();
   const storeKey = key ?? `local:${localId}`;
   const pausedHintId = `${localId}-paused`;
 
-  const [localStatus, setLocalStatus] = useState<TxState<T>>(IDLE);
-  const [shownKey, setShownKey] = useState(storeKey);
-  const [pending, setPending] = useState(false);
-  const [checking, setChecking] = useState(false);
-
-  // A different account's write: don't show this one's outcome for it.
-  if (shownKey !== storeKey) {
-    setShownKey(storeKey);
-    setLocalStatus(IDLE);
-  }
-
   const write = useSyncExternalStore(subscribePendingWrites, () =>
     getPendingWrite(storeKey),
   );
 
+  // Every status under this key came from a run() of this card, so it
+  // carries this card's result type.
+  const stored = write?.status as TxState<T> | undefined;
   const status: TxState<T> = write?.unconfirmed
     ? unconfirmedState<T>(write.unconfirmed)
-    : localStatus;
+    : (stored ?? IDLE);
+  const pending = write?.pending ?? false;
+  const checking = write?.checking ?? false;
+
+  function setStatus(target: string, next: TxState<T>) {
+    updatePendingWrite(target, (w) => ({ ...w, status: next }));
+  }
 
   // Runs `onSettled` (a data refresh); its failure is logged and, after a
   // confirmed write, shown, but never changes the outcome.
   async function refreshAfter(
+    target: string,
     onSettled: (() => Promise<void>) | undefined,
     confirmed: boolean,
   ) {
@@ -135,10 +135,10 @@ export function useTransaction<T = unknown>(key?: string) {
       console.error("Refresh after transaction failed", refreshError);
       if (confirmed) {
         // Only if the outcome is still shown (not dismissed by reset()).
-        setLocalStatus((current) =>
-          current.phase === "confirmed"
-            ? { ...current, refreshFailed: true }
-            : current,
+        updatePendingWrite(target, (w) =>
+          w.status?.phase === "confirmed"
+            ? { ...w, status: { ...w.status, refreshFailed: true } }
+            : w,
         );
       }
     }
@@ -146,8 +146,10 @@ export function useTransaction<T = unknown>(key?: string) {
 
   // Resolves to the action's result, or undefined if it failed, or if a write
   // is in flight or unconfirmed for this key (then nothing is sent).
-  // `onSettled` runs after either outcome. `fromReceipt` rebuilds the result
-  // from a mined receipt, for "Check again" after a receipt wait failed.
+  // `onSettled` runs after a settled outcome; not after an unconfirmed one,
+  // where nothing is known to have changed (Check again refreshes once it
+  // resolves). `fromReceipt` rebuilds the result from a mined receipt, for
+  // "Check again" after a receipt wait failed.
   async function run(
     action: (tx: TxContext) => Promise<T>,
     onSettled?: () => Promise<void>,
@@ -158,25 +160,30 @@ export function useTransaction<T = unknown>(key?: string) {
     // or a remounted card, must see the write already in flight.
     const current = getPendingWrite(runKey);
     if (current?.inFlight || current?.unconfirmed) return undefined;
-    updatePendingWrite(runKey, (w) => ({ ...w, inFlight: true }));
+    updatePendingWrite(runKey, (w) => ({
+      ...w,
+      inFlight: true,
+      pending: true,
+      status: { phase: "wallet" },
+    }));
 
     let hash: Hash | undefined;
     let settled = false;
     let confirmed = false;
-    setPending(true);
-    setLocalStatus({ phase: "wallet" });
+    let unconfirmed = false;
     try {
       const result = await action({
         onSubmitted(submitted) {
           // A late report can't overwrite this run's outcome or a newer run.
           if (settled) return;
           hash = submitted;
-          setLocalStatus({ phase: "pending", hash: submitted });
+          setStatus(runKey, { phase: "pending", hash: submitted });
         },
       });
       settled = true;
       confirmed = true;
-      setLocalStatus(
+      setStatus(
+        runKey,
         hash === undefined
           ? { phase: "confirmed", result }
           : { phase: "confirmed", hash, result },
@@ -186,10 +193,11 @@ export function useTransaction<T = unknown>(key?: string) {
       settled = true;
       const next = failureState<T>(err, hash);
       if (next.phase === "unconfirmed") {
-        // Shown from the store until Check again resolves it.
-        setLocalStatus(IDLE);
+        unconfirmed = true;
+        // Shown from `unconfirmed` until Check again resolves it.
         updatePendingWrite(runKey, (w) => ({
           ...w,
+          status: undefined,
           unconfirmed: {
             hash: next.hash,
             message: next.message,
@@ -199,15 +207,18 @@ export function useTransaction<T = unknown>(key?: string) {
           },
         }));
       } else {
-        setLocalStatus(next);
+        setStatus(runKey, next);
       }
       return undefined;
     } finally {
       try {
-        await refreshAfter(onSettled, confirmed);
+        if (!unconfirmed) await refreshAfter(runKey, onSettled, confirmed);
       } finally {
-        updatePendingWrite(runKey, (w) => ({ ...w, inFlight: false }));
-        setPending(false);
+        updatePendingWrite(runKey, (w) => ({
+          ...w,
+          inFlight: false,
+          pending: false,
+        }));
       }
     }
   }
@@ -220,8 +231,11 @@ export function useTransaction<T = unknown>(key?: string) {
     const current = getPendingWrite(checkKey);
     const target = current?.unconfirmed;
     if (!target || current.inFlight) return;
-    updatePendingWrite(checkKey, (w) => ({ ...w, inFlight: true }));
-    setChecking(true);
+    updatePendingWrite(checkKey, (w) => ({
+      ...w,
+      inFlight: true,
+      checking: true,
+    }));
 
     const countFailedCheck = () =>
       updatePendingWrite(checkKey, (w) =>
@@ -236,6 +250,14 @@ export function useTransaction<T = unknown>(key?: string) {
           : w,
       );
 
+    // Replaces the unconfirmed write with its outcome in one update.
+    const resolveWith = (next: TxState<T>) =>
+      updatePendingWrite(checkKey, (w) => ({
+        ...w,
+        status: next,
+        unconfirmed: undefined,
+      }));
+
     let resolved = false;
     let confirmed = false;
     try {
@@ -246,7 +268,7 @@ export function useTransaction<T = unknown>(key?: string) {
       }
       resolved = true;
       if (receipt.status === "reverted") {
-        setLocalStatus(
+        resolveWith(
           failureState<T>(
             new TransactionRevertedError(target.hash, receipt),
             target.hash,
@@ -257,35 +279,41 @@ export function useTransaction<T = unknown>(key?: string) {
           // The store can't carry T; fromReceipt came from a run() of this
           // key's card, so it builds this card's result.
           const result = target.fromReceipt?.(receipt) as T | undefined;
-          setLocalStatus({ phase: "confirmed", hash: target.hash, result });
+          resolveWith({ phase: "confirmed", hash: target.hash, result });
           confirmed = true;
         } catch (err) {
-          setLocalStatus(failureState<T>(err, target.hash));
+          resolveWith(failureState<T>(err, target.hash));
         }
       }
-      updatePendingWrite(checkKey, (w) => ({ ...w, unconfirmed: undefined }));
     } catch (err) {
       console.error("Checking the transaction again failed", target.hash, err);
       countFailedCheck();
     } finally {
-      setChecking(false);
+      updatePendingWrite(checkKey, (w) => ({
+        ...w,
+        checking: false,
+        pending: resolved,
+      }));
       try {
-        if (resolved) {
-          setPending(true);
-          await refreshAfter(target.onSettled, confirmed);
-        }
+        if (resolved) await refreshAfter(checkKey, target.onSettled, confirmed);
       } finally {
-        updatePendingWrite(checkKey, (w) => ({ ...w, inFlight: false }));
-        if (resolved) setPending(false);
+        updatePendingWrite(checkKey, (w) => ({
+          ...w,
+          inFlight: false,
+          pending: false,
+        }));
       }
     }
   }
 
   // Dismisses a settled outcome, e.g. when the user edits the form again,
   // even while the refresh after it runs. Never clears a write in flight or
-  // an unconfirmed one (that lives in the store).
+  // an unconfirmed one.
   function reset() {
-    setLocalStatus((current) => (isDismissable(current) ? IDLE : current));
+    if (!getPendingWrite(storeKey)?.status) return;
+    updatePendingWrite(storeKey, (w) =>
+      w.status && isDismissable(w.status) ? { ...w, status: undefined } : w,
+    );
   }
 
   const canRun = !pending && !write?.inFlight && !write?.unconfirmed;
@@ -304,4 +332,3 @@ export function useTransaction<T = unknown>(key?: string) {
     sendDescription,
   };
 }
-

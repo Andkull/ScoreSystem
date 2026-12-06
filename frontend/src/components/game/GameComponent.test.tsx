@@ -20,6 +20,7 @@ import {
 import {
   AWAITING_WALLET,
   controlledWrite,
+  expectBusy,
   TX_HASH,
   WAITING,
 } from '../../test/tx';
@@ -159,14 +160,16 @@ describe('GameComponent', () => {
       await user.click(playButton());
 
       const pendingButton = screen.getByRole('button', { name: /playing/i });
-      expect(pendingButton).toBeDisabled();
+      expectBusy(pendingButton);
+      // Keyboard focus stays on the button while the write runs.
+      expect(pendingButton).toHaveFocus();
       expect(numberButton(1)).toBeDisabled();
       expect(screen.getByRole('status')).toHaveTextContent(AWAITING_WALLET);
 
       tx.submit();
       expect(screen.getByRole('status')).toHaveTextContent(WAITING);
       expect(screen.getByText(TX_HASH)).toBeInTheDocument();
-      expect(pendingButton).toBeDisabled();
+      expectBusy(pendingButton);
 
       tx.resolve(WIN);
       expect(await screen.findByText('You won! +10 points')).toBeInTheDocument();
@@ -185,7 +188,7 @@ describe('GameComponent', () => {
       expect(screen.getByText('You guessed 2, the number was 2.')).toBeInTheDocument();
       // The result is the confirmation, announced politely.
       expect(screen.getByRole('status')).toHaveTextContent('You won! +10 points');
-      expect(playGame).toHaveBeenCalledWith(2n, expect.any(Function));
+      expect(playGame).toHaveBeenCalledWith(ADDRESS, 2n, expect.any(Function));
       expect(onPlayed).toHaveBeenCalledOnce();
       // The guess is cleared after a confirmed play.
       expect(numberButton(2)).toHaveAttribute('aria-pressed', 'false');
@@ -286,7 +289,7 @@ describe('GameComponent', () => {
 
   it('says why Play Game is disabled while a play is unconfirmed', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    vi.mocked(playGame).mockImplementation(async (_guess, onSubmitted) => {
+    vi.mocked(playGame).mockImplementation(async (_from, _guess, onSubmitted) => {
       onSubmitted?.(TX_HASH);
       throw new ReceiptUnavailableError(TX_HASH, new Error('timeout'));
     });
@@ -296,7 +299,10 @@ describe('GameComponent', () => {
     await user.click(playButton());
 
     expect(await screen.findByText(/couldn't confirm the transaction yet/)).toBeInTheDocument();
-    expect(playButton()).toBeDisabled();
+    expectBusy(playButton());
+    // A click on the busy button sends nothing.
+    await user.click(playButton());
+    expect(playGame).toHaveBeenCalledOnce();
     expect(playButton()).toHaveAccessibleDescription(
       "Sending again is paused so it isn't sent twice.",
     );

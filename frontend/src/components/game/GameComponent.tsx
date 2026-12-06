@@ -56,11 +56,15 @@ export function GameComponent({
   const onCooldown = secondsLeft > 0;
   const ready = registered && cooldownKnown && !onCooldown;
   const canPlay = ready && playTx.canRun;
+  // Busy (a write in flight or unconfirmed): aria-disabled rather than
+  // disabled, so keyboard focus stays on the button; `disabled` is for
+  // invalid input only.
+  const busy = !playTx.canRun;
 
   async function handlePlay() {
-    if (guess === undefined) return;
+    if (!canPlay || guess === undefined) return;
     const outcome = await playTx.run(
-      (tx) => playGame(guess, tx.onSubmitted),
+      (tx) => playGame(address, guess, tx.onSubmitted),
       onPlayed,
       readGameResult,
     );
@@ -106,7 +110,8 @@ export function GameComponent({
 
         <button
           className='primaryButton playButton'
-          disabled={!canPlay || guess === undefined}
+          disabled={!ready || guess === undefined}
+          aria-disabled={busy || undefined}
           aria-describedby={playTx.sendDescription}
           onClick={handlePlay}
         >

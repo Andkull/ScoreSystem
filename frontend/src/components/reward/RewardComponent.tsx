@@ -33,15 +33,16 @@ export function RewardComponent({
       ? Math.min(100, Number((score * 100n) / tshirtCost))
       : 0;
 
-  const canBuy =
-    registered &&
-    !owned &&
-    tshirtCost !== undefined &&
-    pointsNeeded === 0n &&
-    buyTx.canRun;
+  const eligible =
+    registered && !owned && tshirtCost !== undefined && pointsNeeded === 0n;
+  // Busy (a write in flight or unconfirmed): aria-disabled rather than
+  // disabled, so keyboard focus stays on the button; `disabled` is for
+  // invalid input only.
+  const busy = !buyTx.canRun;
 
   async function handleBuy() {
-    await buyTx.run((tx) => buyTshirt(tx.onSubmitted), onPurchased);
+    if (!eligible || busy) return;
+    await buyTx.run((tx) => buyTshirt(address, tx.onSubmitted), onPurchased);
   }
 
   return (
@@ -100,7 +101,8 @@ export function RewardComponent({
         </span>
         <button
           className={owned ? 'secondaryButton' : 'primaryButton'}
-          disabled={!canBuy}
+          disabled={!eligible}
+          aria-disabled={busy || undefined}
           aria-describedby={buyTx.sendDescription}
           onClick={handleBuy}
         >
