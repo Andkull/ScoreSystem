@@ -1,9 +1,9 @@
-import { useState } from 'react';
 import type { Address } from 'viem';
 import { buyTshirt, type PlayerData } from '../../blockchain/contractFunctions';
 import { useTransaction } from '../../hooks/useTransaction';
 import { CardHeading } from '../ui/CardHeading';
 import { CheckIcon, ShirtIcon } from '../ui/Icons';
+import { TxStatus } from '../ui/TxStatus';
 
 type RewardProps = {
   address?: Address;
@@ -18,7 +18,6 @@ export function RewardComponent({
   tshirtCost,
   onPurchased,
 }: RewardProps) {
-  const [justBought, setJustBought] = useState(false);
   const buyTx = useTransaction();
 
   const registered = player?.registered ?? false;
@@ -41,9 +40,7 @@ export function RewardComponent({
     !buyTx.pending;
 
   async function handleBuy() {
-    setJustBought(false);
-    const receipt = await buyTx.run(buyTshirt, onPurchased);
-    if (receipt) setJustBought(true);
+    await buyTx.run((tx) => buyTshirt(tx.onSubmitted), onPurchased);
   }
 
   return (
@@ -88,13 +85,10 @@ export function RewardComponent({
       {address && player && !registered && (
         <p className='txHint'>Register in your profile to redeem.</p>
       )}
-      {buyTx.pending && <p className='txHint'>Waiting for confirmation...</p>}
-      {buyTx.error && <p className='txError'>{buyTx.error}</p>}
-      {justBought && (
-        <p className='fieldOk txSuccess'>
-          T-shirt claimed! {costText} points spent.
-        </p>
-      )}
+      <TxStatus
+        state={buyTx.status}
+        success={`T-shirt claimed! ${costText} points spent.`}
+      />
 
       <div className='rewardBottom'>
         <span>

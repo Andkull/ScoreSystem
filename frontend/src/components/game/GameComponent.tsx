@@ -8,6 +8,7 @@ import {
 import { useNow } from '../../hooks/useNow';
 import { useTransaction } from '../../hooks/useTransaction';
 import { CardHeading } from '../ui/CardHeading';
+import { TxStatus } from '../ui/TxStatus';
 import { CheckIcon, ClockIcon, CrossIcon, DiceIcon } from '../ui/Icons';
 
 type GameProps = {
@@ -35,8 +36,10 @@ export function GameComponent({
   onPlayed,
 }: GameProps) {
   const [guess, setGuess] = useState<bigint>();
-  const [result, setResult] = useState<GameResult>();
-  const playTx = useTransaction();
+  const playTx = useTransaction<GameResult>();
+  // From the confirmed transaction's GamePlayed event.
+  const result =
+    playTx.status.phase === 'confirmed' ? playTx.status.result : undefined;
   const now = useNow();
 
   const registered = player?.registered ?? false;
@@ -54,12 +57,11 @@ export function GameComponent({
 
   async function handlePlay() {
     if (guess === undefined) return;
-    setResult(undefined);
-    const outcome = await playTx.run(() => playGame(guess), onPlayed);
-    if (outcome) {
-      setResult(outcome);
-      setGuess(undefined);
-    }
+    const outcome = await playTx.run(
+      (tx) => playGame(guess, tx.onSubmitted),
+      onPlayed,
+    );
+    if (outcome) setGuess(undefined);
   }
 
   return (
@@ -109,20 +111,6 @@ export function GameComponent({
         </button>
       </div>
 
-      {result && (
-        <div className={`gameResult ${result.won ? 'won' : 'lost'}`}>
-          <span className='gameResultIcon'>
-            {result.won ? <CheckIcon size={18} /> : <CrossIcon size={18} />}
-          </span>
-          <div>
-            <strong>{result.won ? 'You won! +10 points' : 'Not this time'}</strong>
-            <span>
-              You guessed {result.guessedNumber.toString()}, the number was{' '}
-              {result.correctNumber.toString()}.
-            </span>
-          </div>
-        </div>
-      )}
 
       {!address && <p className='txHint'>Connect your wallet to play.</p>}
       {address && player && !registered && (
@@ -131,8 +119,27 @@ export function GameComponent({
       {canPlay && guess === undefined && !result && (
         <p className='txHint'>Choose a number, then press Play Game.</p>
       )}
-      {playTx.pending && <p className='txHint'>Waiting for confirmation...</p>}
-      {playTx.error && <p className='txError'>{playTx.error}</p>}
+      <TxStatus
+        state={playTx.status}
+        success={
+          result && (
+            <div className={`gameResult ${result.won ? 'won' : 'lost'}`}>
+              <span className='gameResultIcon'>
+                {result.won ? <CheckIcon size={18} /> : <CrossIcon size={18} />}
+              </span>
+              <div>
+                <strong>
+                  {result.won ? 'You won! +10 points' : 'Not this time'}
+                </strong>
+                <span>
+                  You guessed {result.guessedNumber.toString()}, the number was{' '}
+                  {result.correctNumber.toString()}.
+                </span>
+              </div>
+            </div>
+          )
+        }
+      />
     </div>
   );
 }

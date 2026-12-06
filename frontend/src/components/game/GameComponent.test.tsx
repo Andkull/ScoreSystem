@@ -13,6 +13,12 @@ import type {
   PlayerData,
 } from '../../blockchain/contractFunctions';
 import { playGame } from '../../blockchain/contractFunctions';
+import {
+  AWAITING_WALLET,
+  controlledWrite,
+  TX_HASH_TEXT,
+  WAITING,
+} from '../../test/tx';
 import { GameComponent } from './GameComponent';
 
 vi.mock('../../blockchain/contractFunctions', () => ({
@@ -140,8 +146,8 @@ describe('GameComponent', () => {
 
   describe('playing', () => {
     it('locks the game while the transaction is pending', async () => {
-      const tx = deferred<GameResult>();
-      vi.mocked(playGame).mockReturnValue(tx.promise);
+      const tx = controlledWrite<GameResult>();
+      vi.mocked(playGame).mockImplementation(tx.impl);
       const { user } = renderGame();
 
       await user.click(numberButton(2));
@@ -150,7 +156,12 @@ describe('GameComponent', () => {
       const pendingButton = screen.getByRole('button', { name: /playing/i });
       expect(pendingButton).toBeDisabled();
       expect(numberButton(1)).toBeDisabled();
-      expect(screen.getByText('Waiting for confirmation...')).toBeInTheDocument();
+      expect(screen.getByText(AWAITING_WALLET)).toBeInTheDocument();
+
+      tx.submit();
+      expect(screen.getByText(WAITING)).toBeInTheDocument();
+      expect(screen.getByText(TX_HASH_TEXT)).toBeInTheDocument();
+      expect(pendingButton).toBeDisabled();
 
       tx.resolve(WIN);
       expect(await screen.findByText('You won! +10 points')).toBeInTheDocument();
@@ -167,7 +178,9 @@ describe('GameComponent', () => {
 
       expect(await screen.findByText('You won! +10 points')).toBeInTheDocument();
       expect(screen.getByText('You guessed 2, the number was 2.')).toBeInTheDocument();
-      expect(playGame).toHaveBeenCalledWith(2n);
+      // The result is the confirmation, announced politely.
+      expect(screen.getByRole('status')).toHaveTextContent('You won! +10 points');
+      expect(playGame).toHaveBeenCalledWith(2n, expect.any(Function));
       expect(onPlayed).toHaveBeenCalledOnce();
       // The guess is cleared after a confirmed play.
       expect(numberButton(2)).toHaveAttribute('aria-pressed', 'false');

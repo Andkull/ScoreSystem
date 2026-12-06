@@ -10,6 +10,7 @@ import { shortenAddress } from '../../utils/format';
 import { parsePoints } from '../../utils/points';
 import { CardHeading } from '../ui/CardHeading';
 import { TransferIcon } from '../ui/Icons';
+import { TxStatus } from '../ui/TxStatus';
 
 type TransferProps = {
   address?: Address;
@@ -24,8 +25,11 @@ export function TransferComponent({
 }: TransferProps) {
   const [recipientInput, setRecipientInput] = useState('');
   const [amountInput, setAmountInput] = useState('');
-  const [sent, setSent] = useState<{ to: Address; amount: bigint }>();
-  const transferTx = useTransaction();
+  const transferTx = useTransaction<{ to: Address; amount: bigint }>();
+  const sent =
+    transferTx.status.phase === 'confirmed'
+      ? transferTx.status.result
+      : undefined;
 
   const registered = player?.registered ?? false;
   const score = player?.score ?? 0n;
@@ -54,13 +58,11 @@ export function TransferComponent({
     event.preventDefault();
     if (!canTransfer || !recipient || amount === undefined) return;
 
-    setSent(undefined);
-    const receipt = await transferTx.run(
-      () => transferPoints(recipient, amount),
-      onTransferred,
-    );
-    if (receipt) {
-      setSent({ to: recipient, amount });
+    const done = await transferTx.run(async (tx) => {
+      await transferPoints(recipient, amount, tx.onSubmitted);
+      return { to: recipient, amount };
+    }, onTransferred);
+    if (done) {
       setRecipientInput('');
       setAmountInput('');
     }
@@ -94,7 +96,7 @@ export function TransferComponent({
         value={recipientInput}
         onChange={(e) => {
           setRecipientInput(e.target.value);
-          setSent(undefined);
+          transferTx.reset();
         }}
       />
       {recipientError && (
@@ -115,7 +117,7 @@ export function TransferComponent({
         value={amountInput}
         onChange={(e) => {
           setAmountInput(e.target.value);
-          setSent(undefined);
+          transferTx.reset();
         }}
       />
       {amountError && <p className='txError fieldMessage'>{amountError}</p>}
@@ -125,15 +127,13 @@ export function TransferComponent({
         {transferTx.pending ? 'Transferring...' : 'Transfer Points'}
       </button>
 
-      {transferTx.pending && (
-        <p className='txHint'>Waiting for confirmation...</p>
-      )}
-      {transferTx.error && <p className='txError'>{transferTx.error}</p>}
-      {sent && (
-        <p className='fieldOk txSuccess'>
-          Sent {sent.amount.toString()} points to {shortenAddress(sent.to)}.
-        </p>
-      )}
+      <TxStatus
+        state={transferTx.status}
+        success={
+          sent &&
+          `Sent ${sent.amount.toString()} points to ${shortenAddress(sent.to)}.`
+        }
+      />
     </form>
   );
 }

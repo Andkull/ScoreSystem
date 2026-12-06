@@ -67,7 +67,14 @@ async function getSigner() {
   return { wallet, account };
 }
 
-async function waitForConfirmation(hash: Hash): Promise<TransactionReceipt> {
+// Called once the wallet has sent the transaction, before it is mined.
+export type OnSubmitted = (hash: Hash) => void;
+
+async function waitForConfirmation(
+  hash: Hash,
+  onSubmitted?: OnSubmitted,
+): Promise<TransactionReceipt> {
+  onSubmitted?.(hash);
   const receipt = await publicClient.waitForTransactionReceipt({ hash });
   if (receipt.status === "reverted") {
     throw new UserFacingError("Transaction reverted");
@@ -77,18 +84,23 @@ async function waitForConfirmation(hash: Hash): Promise<TransactionReceipt> {
 
 // Every write simulates first so reverts surface with the contract's reason
 // before the wallet prompts, then waits for the transaction to be mined.
+// `onSubmitted` reports the hash in between, for the pending state.
 
-export async function registerPlayer() {
+export async function registerPlayer(onSubmitted?: OnSubmitted) {
   const { wallet, account } = await getSigner();
   const { request } = await publicClient.simulateContract({
     ...scoreSystem,
     functionName: "register",
     account,
   });
-  return waitForConfirmation(await wallet.writeContract(request));
+  return waitForConfirmation(await wallet.writeContract(request), onSubmitted);
 }
 
-export async function adminGivePoints(to: Address, amount: bigint) {
+export async function adminGivePoints(
+  to: Address,
+  amount: bigint,
+  onSubmitted?: OnSubmitted,
+) {
   const { wallet, account } = await getSigner();
   const { request } = await publicClient.simulateContract({
     ...scoreSystem,
@@ -96,20 +108,24 @@ export async function adminGivePoints(to: Address, amount: bigint) {
     args: [to, amount],
     account,
   });
-  return waitForConfirmation(await wallet.writeContract(request));
+  return waitForConfirmation(await wallet.writeContract(request), onSubmitted);
 }
 
-export async function buyTshirt() {
+export async function buyTshirt(onSubmitted?: OnSubmitted) {
   const { wallet, account } = await getSigner();
   const { request } = await publicClient.simulateContract({
     ...scoreSystem,
     functionName: "buyTshirt",
     account,
   });
-  return waitForConfirmation(await wallet.writeContract(request));
+  return waitForConfirmation(await wallet.writeContract(request), onSubmitted);
 }
 
-export async function transferPoints(to: Address, amount: bigint) {
+export async function transferPoints(
+  to: Address,
+  amount: bigint,
+  onSubmitted?: OnSubmitted,
+) {
   const { wallet, account } = await getSigner();
   const { request } = await publicClient.simulateContract({
     ...scoreSystem,
@@ -117,10 +133,13 @@ export async function transferPoints(to: Address, amount: bigint) {
     args: [to, amount],
     account,
   });
-  return waitForConfirmation(await wallet.writeContract(request));
+  return waitForConfirmation(await wallet.writeContract(request), onSubmitted);
 }
 
-export async function playGame(guess: bigint): Promise<GameResult> {
+export async function playGame(
+  guess: bigint,
+  onSubmitted?: OnSubmitted,
+): Promise<GameResult> {
   const { wallet, account } = await getSigner();
   const { request } = await publicClient.simulateContract({
     ...scoreSystem,
@@ -133,6 +152,7 @@ export async function playGame(guess: bigint): Promise<GameResult> {
   });
   const receipt = await waitForConfirmation(
     await wallet.writeContract(request),
+    onSubmitted,
   );
 
   const [event] = parseEventLogs({

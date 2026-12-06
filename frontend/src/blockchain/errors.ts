@@ -97,6 +97,15 @@ function revertMessage(
   return undefined;
 }
 
+// True when the user dismissed the wallet prompt (the only way a write is
+// "rejected" rather than "failed").
+export function isUserRejection(error: unknown): boolean {
+  return (
+    error instanceof BaseError &&
+    Boolean(error.walk((e) => e instanceof UserRejectedRequestError))
+  );
+}
+
 // Turns viem's verbose errors into a short message fit for the UI.
 // `nowMs` is the time used for countdowns, injectable for tests.
 // Pure, because it runs during render (usePlayerData): logging the original
@@ -110,7 +119,7 @@ export function getErrorMessage(error: unknown, nowMs = Date.now()): string {
       const message = revertMessage(revert, nowMs);
       if (message !== undefined) return message;
     }
-    if (error.walk((e) => e instanceof UserRejectedRequestError)) {
+    if (isUserRejection(error)) {
       return "Transaction rejected in wallet.";
     }
     if (isChainUnreachable(error)) {

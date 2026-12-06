@@ -7,6 +7,7 @@ import { shortenAddress } from '../../utils/format';
 import { parsePoints } from '../../utils/points';
 import { CardHeading } from '../ui/CardHeading';
 import { ShieldIcon } from '../ui/Icons';
+import { TxStatus } from '../ui/TxStatus';
 
 type AdminProps = {
   onGiven: () => Promise<void>;
@@ -20,8 +21,9 @@ type AdminProps = {
 export function AdminComponent({ onGiven, maxGrant }: AdminProps) {
   const [memberInput, setMemberInput] = useState('');
   const [amountInput, setAmountInput] = useState('');
-  const [given, setGiven] = useState<{ to: Address; amount: bigint }>();
-  const giveTx = useTransaction();
+  const giveTx = useTransaction<{ to: Address; amount: bigint }>();
+  const given =
+    giveTx.status.phase === 'confirmed' ? giveTx.status.result : undefined;
 
   const {
     member,
@@ -48,14 +50,15 @@ export function AdminComponent({ onGiven, maxGrant }: AdminProps) {
     event.preventDefault();
     if (!canGive || !member || validAmount === undefined) return;
 
-    setGiven(undefined);
-    const receipt = await giveTx.run(
-      () => adminGivePoints(member, validAmount),
+    const done = await giveTx.run(
+      async (tx) => {
+        await adminGivePoints(member, validAmount, tx.onSubmitted);
+        return { to: member, amount: validAmount };
+      },
       // Refreshes every player on screen, including the member looked up here.
       onGiven,
     );
-    if (receipt) {
-      setGiven({ to: member, amount: validAmount });
+    if (done) {
       // Keep the member selected so their updated balance shows.
       setAmountInput('');
     }
@@ -95,7 +98,7 @@ export function AdminComponent({ onGiven, maxGrant }: AdminProps) {
             value={memberInput}
             onChange={(e) => {
               setMemberInput(e.target.value);
-              setGiven(undefined);
+              giveTx.reset();
             }}
           />
           {memberError && (
@@ -124,7 +127,7 @@ export function AdminComponent({ onGiven, maxGrant }: AdminProps) {
             value={amountInput}
             onChange={(e) => {
               setAmountInput(e.target.value);
-              setGiven(undefined);
+              giveTx.reset();
             }}
           />
           {amountError && (
@@ -140,13 +143,13 @@ export function AdminComponent({ onGiven, maxGrant }: AdminProps) {
         {giveTx.pending ? 'Giving...' : 'Give Points'}
       </button>
 
-      {giveTx.pending && <p className='txHint'>Waiting for confirmation...</p>}
-      {giveTx.error && <p className='txError'>{giveTx.error}</p>}
-      {given && (
-        <p className='fieldOk txSuccess'>
-          Gave {given.amount.toString()} points to {shortenAddress(given.to)}.
-        </p>
-      )}
+      <TxStatus
+        state={giveTx.status}
+        success={
+          given &&
+          `Gave ${given.amount.toString()} points to ${shortenAddress(given.to)}.`
+        }
+      />
     </form>
   );
 }

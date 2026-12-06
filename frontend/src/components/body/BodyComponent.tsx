@@ -13,6 +13,7 @@ import { RewardComponent } from '../reward/RewardComponent';
 import { TransferComponent } from '../transfer/TransferComponent';
 import { Avatar } from '../ui/Avatar';
 import { CardHeading } from '../ui/CardHeading';
+import { TxStatus } from '../ui/TxStatus';
 import { UserIcon } from '../ui/Icons';
 
 type BodyProps = {
@@ -160,7 +161,7 @@ export function BodyComponent({ address }: BodyProps) {
         : { text: 'Not registered', tone: 'warning' };
 
   async function handleRegister() {
-    await registerTx.run(registerPlayer, refresh);
+    await registerTx.run((tx) => registerPlayer(tx.onSubmitted), refresh);
   }
 
   return (
@@ -252,7 +253,10 @@ export function BodyComponent({ address }: BodyProps) {
             </button>
           )}
 
-          {registerTx.error && <p className='txError'>{registerTx.error}</p>}
+          <TxStatus
+            state={registerTx.status}
+            success="You're registered. Pick a number to play."
+          />
           {playerError && (
             <>
               <p className='txError'>Could not load player data: {playerError}</p>

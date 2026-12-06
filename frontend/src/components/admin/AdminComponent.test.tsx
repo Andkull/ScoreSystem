@@ -1,8 +1,17 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { TransactionReceipt } from 'viem';
 import { adminGivePoints } from '../../blockchain/contractFunctions';
 import { useMemberLookup } from '../../hooks/useMemberLookup';
+import {
+  AWAITING_WALLET,
+  controlledWrite,
+  REJECTED,
+  TX_HASH_TEXT,
+  userRejection,
+  WAITING,
+} from '../../test/tx';
 import { AdminComponent } from './AdminComponent';
 
 vi.mock('../../blockchain/contractFunctions', () => ({
@@ -114,10 +123,49 @@ describe('AdminComponent', () => {
     expect(giveButton()).toBeEnabled();
     await user.click(giveButton());
 
-    expect(adminGivePoints).toHaveBeenCalledExactlyOnceWith(MEMBER, 50n);
+    expect(adminGivePoints).toHaveBeenCalledExactlyOnceWith(
+      MEMBER,
+      50n,
+      expect.any(Function),
+    );
     expect(onGiven).toHaveBeenCalledOnce();
     expect(
       await screen.findByText(/Gave 50 points to/),
     ).toBeInTheDocument();
+  });
+
+  describe('transaction lifecycle', () => {
+    it('goes awaiting wallet → pending with hash → confirmed', async () => {
+      const write = controlledWrite<TransactionReceipt>();
+      vi.mocked(adminGivePoints).mockImplementation(write.impl);
+      const { user } = renderAdmin(50n);
+
+      await user.type(amountInput(), '10');
+      await user.click(giveButton());
+      expect(screen.getByText(AWAITING_WALLET)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /giving/i })).toBeDisabled();
+
+      write.submit();
+      expect(screen.getByText(WAITING)).toBeInTheDocument();
+      expect(screen.getByText(TX_HASH_TEXT)).toBeInTheDocument();
+
+      write.resolve({} as TransactionReceipt);
+      expect(
+        await screen.findByText('Gave 10 points to 0x3C44...93BC.'),
+      ).toBeInTheDocument();
+    });
+
+    it('re-enables the button after a rejected wallet prompt', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.mocked(adminGivePoints).mockRejectedValue(userRejection());
+      const { user } = renderAdmin(50n);
+
+      await user.type(amountInput(), '10');
+      await user.click(giveButton());
+
+      expect(await screen.findByText(REJECTED)).toBeInTheDocument();
+      expect(giveButton()).toBeEnabled();
+      expect(amountInput()).toHaveValue(10);
+    });
   });
 });
