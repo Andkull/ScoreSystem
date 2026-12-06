@@ -21,7 +21,7 @@ function renderAdmin(maxGrant: bigint) {
 }
 
 const amountInput = () => screen.getByLabelText('Amount');
-const giveButton = () => screen.getByRole('button', { name: /give points/i });
+const giveButton = () => screen.getByRole('button', { name: 'Give Points' });
 
 describe('AdminComponent', () => {
   beforeEach(() => {
@@ -98,6 +98,13 @@ describe('AdminComponent', () => {
     );
     // Not a live region: the lookup error changes as the address is typed.
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('tells a screen reader user when the address is a registered member', () => {
+    renderAdmin(50n);
+    expect(screen.getByLabelText('Member address')).toHaveAccessibleDescription(
+      'Registered member, 0 points',
+    );
   });
 
   it('sends an award of exactly the limit', async () => {

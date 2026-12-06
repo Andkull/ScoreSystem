@@ -31,7 +31,8 @@ export function AdminComponent({ onGiven, maxGrant }: AdminProps) {
 
   const parsed = parsePoints(amountInput);
   const overLimit = parsed !== undefined && parsed > maxGrant;
-  const amount = overLimit ? undefined : parsed;
+  // The amount that may be sent: parsed and within the cap.
+  const validAmount = overLimit ? undefined : parsed;
   const amountError =
     amountInput.trim() && parsed === undefined
       ? 'Enter a whole number of points greater than 0.'
@@ -39,20 +40,22 @@ export function AdminComponent({ onGiven, maxGrant }: AdminProps) {
         ? `You can award at most ${maxGrant} points at a time.`
         : undefined;
 
-  const canGive = member !== undefined && amount !== undefined && !giveTx.pending;
+  const canGive =
+    member !== undefined && validAmount !== undefined && !giveTx.pending;
+  const memberOk = member !== undefined && memberData !== undefined;
 
   async function handleGive(event: FormEvent) {
     event.preventDefault();
-    if (!canGive || !member || amount === undefined) return;
+    if (!canGive || !member || validAmount === undefined) return;
 
     setGiven(undefined);
     const receipt = await giveTx.run(
-      () => adminGivePoints(member, amount),
+      () => adminGivePoints(member, validAmount),
       // Refreshes every player on screen, including the member looked up here.
       onGiven,
     );
     if (receipt) {
-      setGiven({ to: member, amount });
+      setGiven({ to: member, amount: validAmount });
       // Keep the member selected so their updated balance shows.
       setAmountInput('');
     }
@@ -82,7 +85,13 @@ export function AdminComponent({ onGiven, maxGrant }: AdminProps) {
             autoComplete='off'
             spellCheck={false}
             aria-invalid={memberError ? true : undefined}
-            aria-describedby={memberError ? 'adminMember-error' : undefined}
+            aria-describedby={
+              memberError
+                ? 'adminMember-error'
+                : memberOk
+                  ? 'adminMember-ok'
+                  : undefined
+            }
             value={memberInput}
             onChange={(e) => {
               setMemberInput(e.target.value);
@@ -94,8 +103,8 @@ export function AdminComponent({ onGiven, maxGrant }: AdminProps) {
               {memberError}
             </p>
           )}
-          {member && memberData && (
-            <p className='fieldOk fieldMessage'>
+          {memberOk && (
+            <p id='adminMember-ok' className='fieldOk fieldMessage'>
               Registered member, {memberData.score.toString()} points
             </p>
           )}

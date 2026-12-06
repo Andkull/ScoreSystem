@@ -446,6 +446,9 @@ contract ScoreSystemTest is Test {
         address wrong = address(0xBAD);
         address right = address(0xA11CE);
         game.transferOwnership(wrong);
+
+        vm.expectEmit(true, true, false, false, address(game));
+        emit Ownable2Step.OwnershipTransferStarted(owner, right);
         game.transferOwnership(right);
         assertEq(game.pendingOwner(), right);
 
@@ -462,6 +465,9 @@ contract ScoreSystemTest is Test {
     function test_OwnerCanCancelPendingTransfer() public {
         address nominee = address(0xA11CE);
         game.transferOwnership(nominee);
+
+        vm.expectEmit(true, true, false, false, address(game));
+        emit Ownable2Step.OwnershipTransferStarted(owner, address(0));
         game.transferOwnership(address(0));
         assertEq(game.pendingOwner(), address(0));
 
@@ -469,6 +475,23 @@ contract ScoreSystemTest is Test {
         vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, nominee));
         game.acceptOwnership();
         assertEq(game.owner(), owner);
+    }
+
+    /// Any address other than the owner is refused by every owner-only function.
+    function testFuzz_RevertIfNotOwner(address caller) public {
+        vm.assume(caller != owner);
+
+        vm.startPrank(caller);
+        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, caller));
+        game.adminGivePoints(user1, 1);
+        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, caller));
+        game.transferOwnership(caller);
+        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, caller));
+        game.renounceOwnership();
+        vm.stopPrank();
+
+        assertEq(game.owner(), owner);
+        assertEq(game.pendingOwner(), address(0));
     }
 
     function test_RevertIfNonOwnerTransfersOwnership() public {

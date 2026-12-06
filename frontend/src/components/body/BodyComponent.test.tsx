@@ -10,12 +10,17 @@ vi.mock('../../blockchain/contractFunctions', () => ({
 }));
 vi.mock('../../hooks/useGameConfig', () => ({ useGameConfig: vi.fn() }));
 vi.mock('../../hooks/usePlayerData', () => ({ usePlayerData: vi.fn() }));
-// The cards have their own tests; here only the admin gate matters.
-vi.mock('../game/GameComponent', () => ({ GameComponent: () => null }));
-vi.mock('../transfer/TransferComponent', () => ({
-  TransferComponent: () => null,
+// The cards have their own tests; here they are stand-ins so the gate and the
+// layout around it can be checked.
+vi.mock('../game/GameComponent', () => ({
+  GameComponent: () => <div data-testid='game-card' />,
 }));
-vi.mock('../reward/RewardComponent', () => ({ RewardComponent: () => null }));
+vi.mock('../transfer/TransferComponent', () => ({
+  TransferComponent: () => <div data-testid='transfer-card' />,
+}));
+vi.mock('../reward/RewardComponent', () => ({
+  RewardComponent: () => <div data-testid='reward-card' />,
+}));
 vi.mock('../admin/AdminComponent', () => ({
   AdminComponent: ({ maxGrant }: { maxGrant: bigint }) => (
     <div data-testid='admin-panel'>max {maxGrant.toString()}</div>
@@ -66,5 +71,15 @@ describe('BodyComponent admin gate', () => {
     vi.mocked(useGameConfig).mockReturnValue(undefined);
     render(<BodyComponent address={OWNER} />);
     expect(screen.queryByTestId('admin-panel')).not.toBeInTheDocument();
+  });
+
+  it('still renders the game for everyone when the config read fails', () => {
+    // A failed read leaves the config undefined, same as while loading.
+    vi.mocked(useGameConfig).mockReturnValue(undefined);
+    render(<BodyComponent address={OWNER} />);
+    expect(screen.getByTestId('game-card')).toBeInTheDocument();
+    expect(screen.getByTestId('transfer-card')).toBeInTheDocument();
+    expect(screen.getByTestId('reward-card')).toBeInTheDocument();
+    expect(screen.getByText('Your Profile')).toBeInTheDocument();
   });
 });

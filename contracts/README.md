@@ -64,13 +64,18 @@ The owner (the admin in the UI) can't renounce, only hand over, in two steps. Un
 ```shell
 GAME=0x5FbDB2315678afecb367f032d93F642f64180aa3
 cast send $GAME "transferOwnership(address)" 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 --unlocked --from 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
+cast call $GAME "pendingOwner()(address)"   # must print the address you meant to nominate
 cast send $GAME "acceptOwnership()" --unlocked --from 0x70997970C51812dc3A010C7d01b50e0d17dc79C8
 cast call $GAME "owner()(address)"
 ```
 
-Elsewhere, use `--account <keystore>` instead of `--unlocked --from`, and hand over to a hardware wallet or multisig rather than leaving a hot deployer key as owner. The new owner sees the admin panel after reloading the app.
+Before the nominee accepts, check that `pendingOwner()` prints exactly the address you meant to nominate. If it doesn't, nominate again or cancel: an address nobody controls can never accept, so the transfer just stays pending until you replace it. After accepting, `owner()` should print the new address. The new owner sees the admin panel after reloading the app.
 
-`MAX_ADMIN_GRANT` (50) caps a single grant to catch typos; it doesn't limit the owner's total issuance, since grants can be repeated.
+Elsewhere, use `--account <keystore>` instead of `--unlocked --from`. **On any deployment other than a local Anvil node, the owner must be a hardware wallet or a multisig**, never a hot deployer key: the owner can mint points without limit (see below), so the key's custody is the real control.
+
+`renounceOwnership` is declared `view` because it always reverts. ABI-driven tools may list it as a read, but `cast send` and wallets still send a transaction, which reverts with `RenounceDisabled`.
+
+`MAX_ADMIN_GRANT` (50) caps a single grant to catch typos; it doesn't limit the owner's total issuance, since grants can be repeated. A per-period limit was skipped for the local-only v2; revisit it before any public deployment.
 
 ### Deployment file
 
