@@ -12,6 +12,7 @@ import {
   AWAITING_WALLET,
   controlledWrite,
   expectBusy,
+  expectOutcomeFocused,
   expectSendable,
   REJECTED,
   TX_HASH,
@@ -84,6 +85,7 @@ describe('TransferComponent transaction lifecycle', () => {
     expect(onTransferred).toHaveBeenCalledExactlyOnceWith({ also: [MEMBER] });
     // The form is cleared after a confirmed transfer.
     expect(screen.getByLabelText('Amount')).toHaveValue(null);
+    expectOutcomeFocused(screen.getByText('Sent 5 points to 0x3C44...93BC.'));
   });
 
   it('re-enables the button after a rejected wallet prompt', async () => {
@@ -194,7 +196,8 @@ describe('TransferComponent transaction lifecycle', () => {
     expect(
       await screen.findByText('Sent 5 points to 0x3C44...93BC.'),
     ).toBeInTheDocument();
-    expect(second.onTransferred).toHaveBeenCalledOnce();
+    // The recipient stored with the sent transfer: their refetch counts too.
+    expect(second.onTransferred).toHaveBeenCalledExactlyOnceWith({ also: [MEMBER] });
     expect(first.onTransferred).not.toHaveBeenCalled();
   });
 });

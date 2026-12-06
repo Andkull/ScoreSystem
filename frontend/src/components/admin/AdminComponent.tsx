@@ -67,10 +67,11 @@ export function AdminComponent({ account, onGiven, maxGrant }: AdminProps) {
         await adminGivePoints(account, member, validAmount, tx.onSubmitted);
         return given;
       },
+      onGiven,
+      () => given,
       // Refreshes every player on screen, including the member looked up
       // here, whose failed refetch counts.
-      () => onGiven({ also: [member] }),
-      () => given,
+      [member],
     );
     if (done) {
       // Keep the member selected so their updated balance shows.
@@ -166,7 +167,7 @@ export function AdminComponent({ account, onGiven, maxGrant }: AdminProps) {
       <TxStatus
         state={giveTx.status}
         // This card's refresh; see TransferComponent.
-        onCheckAgain={() => void giveTx.checkAgain({ onSettled: () => onGiven() })}
+        onCheckAgain={() => void giveTx.checkAgain({ onSettled: onGiven })}
         checking={giveTx.checking}
         pausedHintId={giveTx.pausedHintId}
         success={

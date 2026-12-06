@@ -21,6 +21,7 @@ import {
   AWAITING_WALLET,
   controlledWrite,
   expectBusy,
+  expectOutcomeFocused,
   TX_HASH,
   WAITING,
 } from '../../test/tx';
@@ -192,6 +193,7 @@ describe('GameComponent', () => {
       expect(onPlayed).toHaveBeenCalledOnce();
       // The guess is cleared after a confirmed play.
       expect(numberButton(2)).toHaveAttribute('aria-pressed', 'false');
+      expectOutcomeFocused(screen.getByText('You won! +10 points'));
     });
 
     it('shows a loss with the correct number', async () => {

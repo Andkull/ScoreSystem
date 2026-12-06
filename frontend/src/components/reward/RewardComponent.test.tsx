@@ -7,6 +7,7 @@ import {
   AWAITING_WALLET,
   controlledWrite,
   expectBusy,
+  expectOutcomeFocused,
   REJECTED,
   TX_HASH,
   userRejection,
@@ -57,6 +58,29 @@ describe('RewardComponent transaction lifecycle', () => {
     expect(screen.getByRole('status')).toHaveTextContent('T-shirt claimed! 50 points spent.');
     expect(buyTshirt).toHaveBeenCalledExactlyOnceWith(ADDRESS, expect.any(Function));
     expect(onPurchased).toHaveBeenCalledOnce();
+  });
+
+  it('moves focus to the outcome once the T-shirt is owned', async () => {
+    vi.mocked(buyTshirt).mockResolvedValue({} as TransactionReceipt);
+    const onPurchased = vi.fn(async () => {});
+    const props = { address: ADDRESS, tshirtCost: 50n, onPurchased } as const;
+    const { rerender } = render(
+      <RewardComponent
+        {...props}
+        player={{ score: 60n, registered: true, wonTshirt: false, lastPlayed: 0n }}
+      />,
+    );
+    await userEvent.setup().click(buyButton());
+    const success = await screen.findByText('T-shirt claimed! 50 points spent.');
+
+    // The refreshed player owns it now, so the button is disabled.
+    rerender(
+      <RewardComponent
+        {...props}
+        player={{ score: 10n, registered: true, wonTshirt: true, lastPlayed: 0n }}
+      />,
+    );
+    expectOutcomeFocused(success);
   });
 
   it('re-enables the button after a rejected wallet prompt', async () => {

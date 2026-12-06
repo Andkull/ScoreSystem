@@ -12,6 +12,7 @@ import {
   AWAITING_WALLET,
   controlledWrite,
   expectBusy,
+  expectOutcomeFocused,
   expectSendable,
   REJECTED,
   TX_HASH,
@@ -338,6 +339,26 @@ describe('BodyComponent registration', () => {
       await screen.findByText("You're registered. Pick a number to play."),
     ).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent("You're registered. Pick a number to play.");
+  });
+
+  it('moves focus to the outcome once registered, as the button goes away', async () => {
+    const registered = { score: 0n, registered: true, wonTshirt: false, lastPlayed: 0n };
+    // The refresh after registering shows the player as registered.
+    const refresh = vi.fn(async () => {
+      vi.mocked(usePlayerData).mockReturnValue({ player: registered, error: undefined, refresh });
+    });
+    vi.mocked(usePlayerData).mockReturnValue({
+      player: { ...registered, registered: false },
+      error: undefined,
+      refresh,
+    });
+    vi.mocked(registerPlayer).mockResolvedValue({} as TransactionReceipt);
+    render(<BodyComponent address={PLAYER} />);
+
+    await userEvent.setup().click(registerButton());
+    const success = await screen.findByText("You're registered. Pick a number to play.");
+    expect(screen.queryByRole('button', { name: /regist/i })).not.toBeInTheDocument();
+    expectOutcomeFocused(success);
   });
 
   it('re-enables the button after a rejected wallet prompt', async () => {

@@ -471,9 +471,16 @@ button:disabled {
     overflow-wrap: anywhere;
 }
 
-/* Takes focus when a check resolves; the outcome itself is the cue. */
+/* Takes focus when a write settles and its button went away: a visible
+   marker for keyboard users, none after a mouse click. */
 .txStatus:focus {
     outline: none;
+}
+
+.txStatus:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 4px;
+    border-radius: var(--radius-sm);
 }
 
 .txHashLine {
@@ -506,6 +513,12 @@ button:disabled {
     color: var(--subtle);
 }
 
+/* Transaction progress is the main signal there, so it needs body-text
+   contrast: --muted is 5.7:1 on the card surface (--subtle is 3.0:1). */
+.txStatus .txHint {
+    color: var(--muted);
+}
+
 .txError {
     color: var(--danger);
     overflow-wrap: anywhere;
@@ -535,10 +548,10 @@ button:disabled {
 }
 
 /* Busy but still focusable (Retry, Check again, a card's send button while
-   its write is in flight): look like :disabled */
+   its write is in flight): in progress, not unavailable like :disabled */
 button[aria-disabled='true'] {
-    cursor: not-allowed;
-    opacity: 0.4;
+    cursor: progress;
+    opacity: 0.75;
     box-shadow: none;
 }
 

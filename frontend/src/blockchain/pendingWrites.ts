@@ -9,44 +9,48 @@ import type { TxState } from "../hooks/useTransaction";
 
 export type WriteKind = "register" | "play" | "transfer" | "tshirt" | "admin";
 
-export type UnconfirmedWrite = {
-  hash: Hash;
-  message: string;
-  failedChecks: number;
-  // What "Check again" needs to finish the write like run() would.
-  onSettled?: () => Promise<void>;
-  fromReceipt?: (receipt: TransactionReceipt) => unknown;
+// Who else a write changed (a transfer's recipient, an admin grant's member):
+// their data is refreshed and checked after it settles.
+export type SettleInfo = { also: readonly Address[] };
+
+// An unconfirmed write keeps what "Check again" needs to finish it the way
+// run() would have.
+export type UnconfirmedOutcome = {
+  readonly phase: "unconfirmed";
+  readonly hash: Hash;
+  readonly message: string;
+  readonly failedChecks: number;
+  readonly also: readonly Address[];
+  readonly onSettled?: (info: SettleInfo) => Promise<void>;
+  readonly fromReceipt?: (receipt: TransactionReceipt) => unknown;
 };
+
+// What a write shows once started. The store can't carry each card's result
+// type, so results are `unknown` here (see useTransaction's toCardState).
+export type StoredOutcome =
+  | Exclude<TxState<unknown>, { phase: "idle" } | { phase: "unconfirmed" }>
+  | UnconfirmedOutcome;
+
+// What is running for a key, one at a time:
+// - "sending": a run(), from the wallet prompt until the refresh after it;
+// - "checking": a Check again lookup;
+// - "refreshing": the refresh after a Check again found the receipt.
+// Anything but "idle" means nothing else may start for this key.
+export type WriteLock = "idle" | "sending" | "checking" | "refreshing";
 
 // Replaced, never mutated, so useSyncExternalStore sees each change.
-// The whole lifecycle of a keyed write lives here, not in the card, so a card
-// that remounts mid-write shows the write and its outcome. A settled outcome
-// stays until reset() dismisses it, a new run replaces it, or the last card
-// showing it unmounts (see observePendingWrite).
-export type PendingWrite = {
-  // A run or a Check again is under way (including the refresh after it):
-  // nothing else may start for this key.
-  inFlight: boolean;
-  // Buttons show as busy: from the wallet prompt until the refresh after the
-  // write has finished.
-  pending?: boolean;
-  // A Check again lookup is running.
-  checking?: boolean;
-  // The phase shown, unless `unconfirmed` is set. The store can't carry the
-  // card's result type; useTransaction casts it back.
-  status?: TxState<unknown>;
-  unconfirmed?: UnconfirmedWrite;
-};
+export type PendingWrite = Readonly<{
+  lock: WriteLock;
+  outcome?: StoredOutcome;
+  // When `outcome` last changed (ms), to tell an old outcome from a fresh one.
+  settledAt?: number;
+}>;
 
-function isEmpty(write: PendingWrite): boolean {
-  return (
-    !write.inFlight &&
-    !write.pending &&
-    !write.checking &&
-    !write.unconfirmed &&
-    (write.status === undefined || write.status.phase === "idle")
-  );
-}
+// An outcome that settled while no card showed it is dropped by the next card
+// to mount once it is older than this: a user returning to the page much later
+// shouldn't see an old "confirmed". Unconfirmed, unreadable and mined-failed
+// outcomes are never dropped this way (see mustKeep).
+export const STALE_OUTCOME_MS = 5 * 60_000;
 
 const writes = new Map<string, PendingWrite>();
 const listeners = new Set<() => void>();
@@ -59,43 +63,70 @@ function notify(): void {
 
 // useTransaction without a key stores under its own instance id: once that
 // card is gone, no later card can read the entry.
+export const LOCAL_KEY_PREFIX = "local:";
 function isLocalKey(key: string): boolean {
-  return key.startsWith("local:");
+  return key.startsWith(LOCAL_KEY_PREFIX);
+}
+
+// Outcomes a later card must still show, because the write may have gone
+// through: sending the same thing again could double it. Kept until the user
+// dismisses them (or, for unconfirmed, until Check again resolves it).
+function mustKeep(outcome: StoredOutcome | undefined): boolean {
+  if (!outcome) return false;
+  return (
+    outcome.phase === "unconfirmed" ||
+    outcome.phase === "unreadable" ||
+    (outcome.phase === "failed" && outcome.hash !== undefined)
+  );
+}
+
+function put(key: string, next: PendingWrite): void {
+  if (next.lock === "idle" && next.outcome === undefined) writes.delete(key);
+  else writes.set(key, next);
+  notify();
+}
+
+function update(key: string, change: (current: PendingWrite) => PendingWrite): void {
+  put(key, change(writes.get(key) ?? { lock: "idle" }));
 }
 
 // Drops `key`'s entry once no card shows it, unless a later card still needs
-// it: a write in flight, or an unconfirmed one (it must stay blocked and
-// checkable after a remount). A settled outcome goes, so switching accounts
-// away and back doesn't show an old "confirmed" or "failed". An outcome that
-// settles while no card is mounted stays for the next one to show; that
-// card's own unmount drops it.
+// it: a write in progress, or an outcome that must be kept (keyed only; no
+// card can ever read a local key again).
 function dropIfUnobserved(key: string): void {
   if (observers.has(key)) return;
   const write = writes.get(key);
-  if (!write || write.inFlight) return;
-  if (write.unconfirmed && !isLocalKey(key)) return;
+  if (!write || write.lock !== "idle") return;
+  if (!isLocalKey(key) && mustKeep(write.outcome)) return;
   writes.delete(key);
   notify();
 }
 
 // A mounted card showing `key`; call the returned function on unmount.
-// The drop waits a microtask, so StrictMode's unmount-and-remount (and any
-// other remount in the same task) keeps the outcome.
-export function observePendingWrite(key: string): () => void {
+// The first card to mount drops an old outcome that settled while no card was
+// mounted. The drop on unmount waits a microtask, so StrictMode's
+// unmount-and-remount (and any other remount in the same task) keeps it.
+export function observePendingWrite(key: string, now = Date.now()): () => void {
+  const first = !observers.has(key);
   observers.set(key, (observers.get(key) ?? 0) + 1);
+  const write = writes.get(key);
+  if (
+    first &&
+    write &&
+    write.lock === "idle" &&
+    !mustKeep(write.outcome) &&
+    write.settledAt !== undefined &&
+    now - write.settledAt > STALE_OUTCOME_MS
+  ) {
+    writes.delete(key);
+    notify();
+  }
   return () => {
     const left = (observers.get(key) ?? 1) - 1;
     if (left > 0) observers.set(key, left);
     else observers.delete(key);
     queueMicrotask(() => dropIfUnobserved(key));
   };
-}
-
-// Call when a run or Check again has finished: an unkeyed write whose card
-// unmounted meanwhile is dropped (no card can ever show it). A keyed one is
-// kept for the next card that mounts.
-export function settlePendingWrite(key: string): void {
-  if (isLocalKey(key)) dropIfUnobserved(key);
 }
 
 export function writeKey(
@@ -109,16 +140,6 @@ export function getPendingWrite(key: string): PendingWrite | undefined {
   return writes.get(key);
 }
 
-export function updatePendingWrite(
-  key: string,
-  update: (current: PendingWrite) => PendingWrite,
-): void {
-  const next = update(writes.get(key) ?? { inFlight: false });
-  if (isEmpty(next)) writes.delete(key);
-  else writes.set(key, next);
-  notify();
-}
-
 export function subscribePendingWrites(listener: () => void): () => void {
   listeners.add(listener);
   return () => {
@@ -126,13 +147,85 @@ export function subscribePendingWrites(listener: () => void): () => void {
   };
 }
 
-// For tests: each starts with no pending writes.
-export function clearPendingWrites(): void {
-  writes.clear();
-  notify();
+// --- Intent-level operations, used by useTransaction only ---
+
+// Takes the lock for a run() or a Check again, optionally showing `outcome`
+// (e.g. the wallet prompt). Returns false, changing nothing, if something is
+// already running for `key` or (for a run) an unconfirmed write blocks it.
+export function startWrite(
+  key: string,
+  lock: Exclude<WriteLock, "idle">,
+  outcome?: StoredOutcome,
+): boolean {
+  const current = writes.get(key);
+  if (current && current.lock !== "idle") return false;
+  const unconfirmed = current?.outcome?.phase === "unconfirmed";
+  if (lock === "sending" && unconfirmed) return false;
+  if (lock !== "sending" && !unconfirmed) return false;
+  update(key, (w) =>
+    outcome ? { ...w, lock, outcome, settledAt: Date.now() } : { ...w, lock },
+  );
+  return true;
 }
 
-// For tests: how many keys hold an entry.
-export function pendingWriteCount(): number {
-  return writes.size;
+// Shows a new outcome for a write in progress.
+export function setOutcome(key: string, outcome: StoredOutcome): void {
+  update(key, (w) => ({ ...w, outcome, settledAt: Date.now() }));
 }
+
+// Moves a write in progress to another step (e.g. Check again → its refresh).
+export function setLock(key: string, lock: Exclude<WriteLock, "idle">): void {
+  update(key, (w) => (w.lock === "idle" ? w : { ...w, lock }));
+}
+
+// Notes a refresh failure on a confirmed outcome, if it is still shown.
+export function markRefreshFailed(key: string): void {
+  update(key, (w) =>
+    w.outcome?.phase === "confirmed"
+      ? { ...w, outcome: { ...w.outcome, refreshFailed: true } }
+      : w,
+  );
+}
+
+// Counts a Check again that didn't resolve the unconfirmed write.
+export function countFailedCheck(key: string): void {
+  update(key, (w) =>
+    w.outcome?.phase === "unconfirmed"
+      ? {
+          ...w,
+          outcome: { ...w.outcome, failedChecks: w.outcome.failedChecks + 1 },
+        }
+      : w,
+  );
+}
+
+// Releases the lock once a run() or Check again (and its refresh) is done.
+// An unkeyed write whose card unmounted meanwhile is dropped.
+export function finishWrite(key: string): void {
+  update(key, (w) => ({ ...w, lock: "idle" }));
+  if (isLocalKey(key)) dropIfUnobserved(key);
+}
+
+// Dismisses a settled outcome (the user moved on). Never an unconfirmed
+// write: it may still land, so sending must stay blocked.
+export function dismissOutcome(key: string): void {
+  const outcome = writes.get(key)?.outcome;
+  if (!outcome || outcome.phase === "unconfirmed") return;
+  if (outcome.phase === "wallet" || outcome.phase === "pending") return;
+  update(key, ({ lock }) => ({ lock }));
+}
+
+// --- Test helpers ---
+
+export const pendingWritesForTests = {
+  // Each test starts with no pending writes and no mounted cards.
+  clear(): void {
+    writes.clear();
+    observers.clear();
+    notify();
+  },
+  // How many keys hold an entry.
+  count(): number {
+    return writes.size;
+  },
+};

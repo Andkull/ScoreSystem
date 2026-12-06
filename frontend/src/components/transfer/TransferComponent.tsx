@@ -73,9 +73,10 @@ export function TransferComponent({
         await transferPoints(address, recipient, amount, tx.onSubmitted);
         return transfer;
       },
-      // The recipient's balance changed too: its failed refetch counts.
-      () => onTransferred({ also: [recipient] }),
+      onTransferred,
       () => transfer,
+      // The recipient's balance changed too: its failed refetch counts.
+      [recipient],
     );
     if (done) {
       setRecipientInput('');
@@ -151,8 +152,9 @@ export function TransferComponent({
       <TxStatus
         state={transferTx.status}
         // This card's refresh, not the one stored by the card that sent it
-        // (it may have remounted); the sent transfer's details stay stored.
-        onCheckAgain={() => void transferTx.checkAgain({ onSettled: () => onTransferred() })}
+        // (it may have remounted); the sent transfer's details and recipient
+        // stay stored and are passed to it.
+        onCheckAgain={() => void transferTx.checkAgain({ onSettled: onTransferred })}
         checking={transferTx.checking}
         pausedHintId={transferTx.pausedHintId}
         success={

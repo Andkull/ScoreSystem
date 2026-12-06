@@ -53,3 +53,9 @@ export function expectSendable(button: HTMLElement) {
   expect(button).toBeEnabled();
   expect(button).not.toHaveAttribute('aria-disabled');
 }
+
+// After a write succeeds the card's send button goes away or is disabled:
+// focus must land on the outcome (TxStatus), not drop to the page.
+export function expectOutcomeFocused(outcome: HTMLElement) {
+  expect(outcome.closest('.txStatus')).toHaveFocus();
+}

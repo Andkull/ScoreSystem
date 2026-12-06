@@ -8,6 +8,7 @@ import {
   AWAITING_WALLET,
   controlledWrite,
   expectBusy,
+  expectOutcomeFocused,
   expectSendable,
   REJECTED,
   TX_HASH,
@@ -158,6 +159,7 @@ describe('AdminComponent', () => {
         await screen.findByText('Gave 10 points to 0x3C44...93BC.'),
       ).toBeInTheDocument();
       expect(screen.getByRole('status')).toHaveTextContent('Gave 10 points to 0x3C44...93BC.');
+      expectOutcomeFocused(screen.getByText('Gave 10 points to 0x3C44...93BC.'));
     });
 
     it('re-enables the button after a rejected wallet prompt', async () => {

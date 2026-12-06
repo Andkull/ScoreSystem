@@ -21,12 +21,13 @@ function renderStatus(state: TxState<unknown>, success?: string) {
 
 const REVERTED = 'The transaction failed on-chain, so nothing changed.';
 
-// A short form to read, the full hash in the DOM (title, copy, assistive
-// tech), and both outside the live regions so they aren't read out on change.
+// A short form to read, the full hash in the DOM (copy, assistive tech) once,
+// not again in a title, and both outside the live regions so they aren't
+// read out on change.
 function expectHashShown() {
   const full = screen.getByText(HASH);
   const code = full.closest('code');
-  expect(code).toHaveAttribute('title', HASH);
+  expect(code).not.toHaveAttribute('title');
   expect(code).toHaveTextContent('0x1234...abcd');
   expect(code?.closest('[aria-live]')).toBeNull();
 }
@@ -111,6 +112,8 @@ describe('TxStatus', () => {
     });
     expect(polite).toHaveTextContent('Transaction rejected in wallet.');
     expect(assertive).toBeEmptyDOMElement();
+    // Neutral, not error red: nothing went wrong.
+    expect(screen.getByText('Transaction rejected in wallet.')).not.toHaveClass('txError');
   });
 
   it("explains politely, with the hash, when a receipt couldn't be fetched", () => {
@@ -231,7 +234,7 @@ describe('TxStatus', () => {
         <TxStatus state={{ ...UNCONFIRMED, failedChecks: 1 }} onCheckAgain={vi.fn()} />,
       );
       expect(screen.getByRole('status')).toHaveTextContent(
-        "Still not confirmed. Check again in a moment. If your wallet shows it was cancelled or replaced, reload the page. Check your wallet's activity before sending it again: it may still go through.",
+        "Still not confirmed. Check your wallet, then Check again.",
       );
     });
 
@@ -253,6 +256,85 @@ describe('TxStatus', () => {
       expect(document.getElementById('transfer-paused')).toHaveTextContent(
         "Sending again is paused so it isn't sent twice.",
       );
+    });
+  });
+
+  // A card's send button disappears or is disabled once a write succeeds
+  // (registered, owned, form cleared): focus would drop to the page.
+  describe('focus when a write settles', () => {
+    const PENDING: TxState<unknown> = { phase: 'pending', hash: HASH };
+    const CONFIRMED: TxState<unknown> = { phase: 'confirmed', hash: HASH, result: undefined };
+
+    function box(container: HTMLElement) {
+      return container.querySelector('.txStatus');
+    }
+
+    it('moves focus to the outcome when the focused button went away', () => {
+      // Keyed, so the status keeps its node when the button is removed.
+      const { container, rerender } = render(
+        <>
+          <button key='send' type='button'>
+            Send
+          </button>
+          <TxStatus key='status' state={PENDING} />
+        </>,
+      );
+      screen.getByRole('button', { name: 'Send' }).focus();
+      rerender(
+        <>
+          <TxStatus key='status' state={CONFIRMED} />
+        </>,
+      );
+      expect(box(container)).toHaveFocus();
+    });
+
+    it('moves focus to the outcome when the focused button became disabled', () => {
+      const { container, rerender } = render(
+        <>
+          <button type='button'>Send</button>
+          <TxStatus state={PENDING} />
+        </>,
+      );
+      screen.getByRole('button', { name: 'Send' }).focus();
+      rerender(
+        <>
+          <button type='button'>Send</button>
+          <TxStatus state={CONFIRMED} />
+        </>,
+      );
+      // Disabled after the outcome shows, as cards do once their run returns.
+      rerender(
+        <>
+          <button type='button' disabled>
+            Send
+          </button>
+          <TxStatus state={CONFIRMED} />
+        </>,
+      );
+      expect(box(container)).toHaveFocus();
+    });
+
+    it('leaves focus on a button that is still usable', () => {
+      const { rerender } = render(
+        <>
+          <button type='button'>Send</button>
+          <TxStatus state={PENDING} />
+        </>,
+      );
+      const send = screen.getByRole('button', { name: 'Send' });
+      send.focus();
+      rerender(
+        <>
+          <button type='button'>Send</button>
+          <TxStatus state={{ phase: 'rejected', message: 'Transaction rejected in wallet.' }} />
+        </>,
+      );
+      expect(send).toHaveFocus();
+    });
+
+    it("doesn't take focus for an outcome that was already shown when it mounted", () => {
+      const { container } = render(<TxStatus state={CONFIRMED} />);
+      expect(box(container)).not.toHaveFocus();
     });
   });
 });

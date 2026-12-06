@@ -1,7 +1,23 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { Hash } from 'viem';
 import type { TxState } from '../../hooks/useTransaction';
 import { shortenAddress } from '../../utils/format';
+
+function isSettled(phase: TxState<unknown>['phase']): boolean {
+  return (
+    phase === 'confirmed' ||
+    phase === 'failed' ||
+    phase === 'rejected' ||
+    phase === 'unreadable'
+  );
+}
+
+// No focus, or focus on a control that can no longer be used (browsers keep
+// focus on a button that becomes disabled, but it can't be acted on).
+function focusWasLost(active: Element | null): boolean {
+  if (!active || active === document.body) return true;
+  return active instanceof HTMLElement && active.matches(':disabled');
+}
 
 function assertNever(value: never): never {
   throw new Error(`Unhandled transaction phase: ${JSON.stringify(value)}`);
@@ -20,13 +36,14 @@ type TxStatusProps = {
   pausedHintId?: string;
 };
 
-// Short form to read; the full hash is in the title, for assistive tech, and
-// is what gets copied (the short form can't be selected).
+// Short form to read; the full hash is visually hidden, for assistive tech
+// (read once: no title repeating it) and is what gets copied (the short form
+// can't be selected).
 function TxHash({ hash }: { hash: Hash }) {
   return (
     <p className='txHint txHashLine'>
       Transaction{' '}
-      <code className='txHash' title={hash}>
+      <code className='txHash'>
         <span className='txHashShort' aria-hidden='true'>
           {shortenAddress(hash)}
         </span>
@@ -48,18 +65,28 @@ export function TxStatus({
   pausedHintId,
 }: TxStatusProps) {
   const boxRef = useRef<HTMLDivElement>(null);
-  const wasUnconfirmed = useRef(false);
+  const shownPhase = useRef(state.phase);
+  // An outcome already on screen when this mounted never takes focus.
+  const focusHandled = useRef(true);
 
-  // When a check resolves, Check again unmounts and focus would drop to the
-  // page: move it to the outcome instead, unless the user is elsewhere.
-  useEffect(() => {
-    const unconfirmed = state.phase === 'unconfirmed';
-    if (wasUnconfirmed.current && !unconfirmed) {
-      const active = document.activeElement;
-      if (!active || active === document.body) boxRef.current?.focus();
+  // Once a write settles, the control that sent it often goes away: Check
+  // again unmounts, a card's send button unmounts or is disabled (registered,
+  // owned, form cleared). Focus would drop to the page, so move it to the
+  // outcome instead, once per outcome, and only if focus was lost (never
+  // from wherever the user is). Runs after every render, because the button
+  // can be disabled a render after the outcome shows; a layout effect, so
+  // focus moves in the same commit, before the user can act on the page.
+  useLayoutEffect(() => {
+    if (shownPhase.current !== state.phase) {
+      shownPhase.current = state.phase;
+      focusHandled.current = !isSettled(state.phase);
     }
-    wasUnconfirmed.current = unconfirmed;
-  }, [state.phase]);
+    if (focusHandled.current) return;
+    if (focusWasLost(document.activeElement)) {
+      boxRef.current?.focus();
+      focusHandled.current = true;
+    }
+  });
 
   let polite: ReactNode = null;
   let assertive: ReactNode = null;
@@ -107,10 +134,7 @@ export function TxStatus({
             // Keyed on the count: a new node, so the atomic region announces
             // each failed check even though the text is the same.
             <p key={state.failedChecks} className='txHint'>
-              Still not confirmed. Check again in a moment. If your wallet
-              shows it was cancelled or replaced, reload the page. Check your
-              wallet's activity before sending it again: it may still go
-              through.
+              Still not confirmed. Check your wallet, then Check again.
             </p>
           )}
         </>
@@ -122,7 +146,8 @@ export function TxStatus({
       hash = state.hash;
       break;
     case 'rejected':
-      polite = <p className='txError'>{state.message}</p>;
+      // The user's choice, not an error: neutral, not red.
+      polite = <p className='txHint'>{state.message}</p>;
       break;
     case 'failed':
       assertive = <p className='txError'>{state.message}</p>;

@@ -172,7 +172,10 @@ describe('contract writes', () => {
   // viem sends eth_sendTransaction with `from` taken from request.account
   // (formatTransactionRequest), so pinning the account in the simulated
   // request is what keeps the wallet from sending as another account.
-  it('hands the wallet a request pinned to the account on screen', async () => {
+  // simulateContract is mocked here to echo `account` into `request`, which
+  // is what real viem does (viem/actions/public/simulateContract.ts:183):
+  // this test proves the write passes that request on unchanged.
+  it('passes the simulated request (assumed pinned by viem) to the wallet unchanged', async () => {
     vi.mocked(publicClient.simulateContract).mockImplementation(
       async ({ account }) => ({ request: { account } }) as never,
     );

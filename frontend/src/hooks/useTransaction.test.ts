@@ -8,7 +8,7 @@ import { StrictMode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { findTransactionReceipt } from '../blockchain/contractFunctions';
 import { UserFacingError } from '../blockchain/errors';
-import { getPendingWrite, pendingWriteCount } from '../blockchain/pendingWrites';
+import { getPendingWrite, pendingWritesForTests } from '../blockchain/pendingWrites';
 import {
   ReceiptUnavailableError,
   ResultUnreadableError,
@@ -807,9 +807,112 @@ describe('useTransaction', () => {
 
     it('keeps an unconfirmed write when its card unmounts', async () => {
       const { unmount } = await renderUnconfirmed(undefined, A);
+      expect(getPendingWrite(A)?.lock).toBe('idle');
       unmount();
       await act(async () => {});
-      expect(getPendingWrite(A)?.unconfirmed?.hash).toBe(HASH);
+      // Kept even though nothing is in flight: it must stay blocked.
+      expect(getPendingWrite(A)?.lock).toBe('idle');
+      expect(getPendingWrite(A)?.outcome).toMatchObject({
+        phase: 'unconfirmed',
+        hash: HASH,
+      });
+    });
+
+    it('keeps the outcome while another card still shows it', async () => {
+      const first = renderHook(() => useTransaction<string>(A));
+      const second = renderHook(() => useTransaction<string>(A));
+      await act(async () => {
+        await first.result.current.run(async () => 'done');
+      });
+      first.unmount();
+      await act(async () => {});
+      expect(second.result.current.status).toEqual({ phase: 'confirmed', result: 'done' });
+    });
+
+    // Mined but unreadable, or mined and failed: the next card must still
+    // say so, or it would invite sending the same thing again.
+    it('keeps an unreadable outcome across a remount until dismissed', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const first = renderHook(() => useTransaction<string>(A));
+      await act(async () => {
+        await first.result.current.run(async ({ onSubmitted }) => {
+          onSubmitted(HASH);
+          throw new ResultUnreadableError(HASH, 'You played, but...');
+        });
+      });
+      first.unmount();
+      await act(async () => {});
+
+      const { result } = renderHook(() => useTransaction<string>(A));
+      expect(result.current.status).toMatchObject({ phase: 'unreadable', hash: HASH });
+      act(() => result.current.reset());
+      expect(result.current.status).toEqual({ phase: 'idle' });
+    });
+
+    it('keeps a failed outcome that has a hash across a remount', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const first = renderHook(() => useTransaction<string>(A));
+      await act(async () => {
+        await first.result.current.run(async () => {
+          throw new TransactionRevertedError(HASH, minedReceipt('reverted'));
+        });
+      });
+      first.unmount();
+      await act(async () => {});
+
+      const { result } = renderHook(() => useTransaction<string>(A));
+      expect(result.current.status).toMatchObject({ phase: 'failed', hash: HASH });
+    });
+
+    it('drops an old outcome that settled while no card was mounted', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        const first = renderHook(() => useTransaction<string>(A));
+        const action = deferred<string>();
+        act(() => {
+          void first.result.current.run(() => action.promise);
+        });
+        first.unmount();
+        await act(async () => {
+          action.resolve('done');
+        });
+        await act(async () => {});
+
+        vi.setSystemTime(Date.now() + 10 * 60_000);
+        const { result } = renderHook(() => useTransaction<string>(A));
+        await act(async () => {});
+        expect(result.current.status).toEqual({ phase: 'idle' });
+        expect(getPendingWrite(A)).toBeUndefined();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('Check again after a remount refreshes the same counterparties', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const MEMBER = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC';
+      const first = renderHook(() => useTransaction<string>(A));
+      const runSettled = vi.fn(async () => {});
+      await act(async () => {
+        await first.result.current.run(
+          async ({ onSubmitted }) => {
+            onSubmitted(HASH);
+            throw new ReceiptUnavailableError(HASH, new Error('timeout'));
+          },
+          runSettled,
+          undefined,
+          [MEMBER],
+        );
+      });
+      first.unmount();
+
+      const { result } = renderHook(() => useTransaction<string>(A));
+      vi.mocked(findTransactionReceipt).mockResolvedValue(minedReceipt('success'));
+      const onSettled = vi.fn(async () => {});
+      await act(async () => {
+        await result.current.checkAgain({ onSettled });
+      });
+      expect(onSettled).toHaveBeenCalledExactlyOnceWith({ also: [MEMBER] });
     });
 
     it("Check again after a remount uses the current card's callbacks", async () => {
@@ -831,19 +934,37 @@ describe('useTransaction', () => {
     });
   });
 
+  it('passes the counterparties to the refresh after a run', async () => {
+    const MEMBER = '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC';
+    const { result } = renderHook(() => useTransaction<string>());
+    const onSettled = vi.fn(async () => {});
+    await act(async () => {
+      await result.current.run(async () => 'done', onSettled, undefined, [MEMBER]);
+    });
+    expect(onSettled).toHaveBeenCalledExactlyOnceWith({ also: [MEMBER] });
+  });
+
+  it('drops an unconfirmed unkeyed write once its card is gone', async () => {
+    const { unmount } = await renderUnconfirmed();
+    expect(pendingWritesForTests.count()).toBe(1);
+    unmount();
+    await act(async () => {});
+    expect(pendingWritesForTests.count()).toBe(0);
+  });
+
   it('leaves nothing behind for an unkeyed write whose card is gone', async () => {
     const first = renderHook(() => useTransaction<string>());
     const action = deferred<string>();
     act(() => {
       void first.result.current.run(() => action.promise);
     });
-    expect(pendingWriteCount()).toBe(1);
+    expect(pendingWritesForTests.count()).toBe(1);
     first.unmount();
     await act(async () => {
       action.resolve('done');
     });
     await act(async () => {});
-    expect(pendingWriteCount()).toBe(0);
+    expect(pendingWritesForTests.count()).toBe(0);
   });
 
   it("doesn't refresh after an unconfirmed write, so Check again isn't blocked by it", async () => {
