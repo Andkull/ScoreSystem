@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   ContractFunctionExecutionError,
@@ -150,16 +150,16 @@ const LOSS: GameResult = { won: false, guessedNumber: 2n, correctNumber: 3n };
 const LOCKED_IN = 'Your guess is locked in. Reveal it to see if you won.';
 const DESCRIPTION =
   'Pick 1–3 and lock it in, then reveal it to see if you won. Locking in first keeps your guess secret until the number is drawn, so playing takes two wallet confirmations.';
-const SAVED_HERE = "Reveal it from this browser: it's saved here until then.";
+const SAVED_HERE = 'Reveal it from this browser; your guess is only saved here.';
 // Anvil, or the time left unknown: no count.
 const NO_COUNT_HINT = (guess: number) =>
-  `Guess: ${guess}. Reveal it from this browser before the reveal time runs out: it's saved here until then.`;
+  `Guess: ${guess}. Reveal it from this browser before the reveal time runs out; your guess is only saved here.`;
 const OTHER_DEVICE =
   "This guess was locked in from another browser or device, or this site's data was cleared since. Reveal it from the browser you used to lock it in. If you can't, it counts as a loss once the reveal time runs out.";
 const STORAGE_BLOCKED =
   "Your browser isn't letting this site read its saved data, so your guess can't be revealed from here yet. Allow site data for this page and reload; your guess can still be revealed until the reveal time runs out.";
 const WINDOW_PASSED = "You didn't reveal this guess in time, so it counts as a loss.";
-const REPLACES = 'Locking in a new guess replaces the earlier one.';
+const REPLACES = 'Locking in a new guess replaces the earlier one, which then counts as a loss.';
 
 // The write's status area (the card has a second one for the commit's state).
 const txRegion = () =>
@@ -811,6 +811,26 @@ describe('GameComponent', () => {
       expect(queryReveal()).not.toBeInTheDocument();
       expect(lockInButton()).toBeDisabled();
       expect(screen.queryByText(REPLACES)).not.toBeInTheDocument();
+    });
+
+    // A screen reader re-reads a live region whenever its text changes: the
+    // countdown that ticks every second stays out of it.
+    it("keeps the commit's status area still while the cooldown counts down", () => {
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+      vi.setSystemTime(Number(NOW_SECONDS) * 1000);
+      renderGame({
+        player: committedPlayer(commitHashOf(2n, SALT, ADDRESS)),
+        latestBlock: COMMIT_BLOCK,
+      });
+      const before = commitRegion().textContent;
+      expect(before).toContain(OTHER_DEVICE);
+
+      act(() => {
+        vi.advanceTimersByTime(3_000);
+      });
+
+      expect(screen.getByText('You can play again in 23h 58m 57s.')).toBeInTheDocument();
+      expect(commitRegion().textContent).toBe(before);
     });
 
     it('lets a new guess replace it once the cooldown is over', async () => {

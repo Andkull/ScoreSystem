@@ -239,6 +239,49 @@ describe('saving and finding a commit secret', () => {
     expect(Object.keys(stored())).toEqual([fresh]);
   });
 
+  // Only the error's name: V8's JSON.parse message can quote the input,
+  // which holds salts.
+  it("logs a parse failure without the stored text", () => {
+    localStorage.setItem(secretsStorageKey(SCOPE), `{"${SALT_A}": oops`);
+    findCommitSecret(SCOPE, commitHashOf(2n, SALT_A, ACCOUNT), localStorage);
+    expect(error).toHaveBeenCalledOnce();
+    const args = error.mock.calls[0]!;
+    expect(args).toContain('SyntaxError');
+    expect(args.some((arg: unknown) => arg instanceof Error)).toBe(false);
+    expect(JSON.stringify(args)).not.toContain(SALT_A.slice(2, 20));
+  });
+
+  it("doesn't log storage blocked by the browser", () => {
+    const storage = {
+      getItem: () => {
+        throw new DOMException('denied', 'SecurityError');
+      },
+      setItem: () => {},
+      removeItem: () => {},
+    };
+    expect(findCommitSecret(SCOPE, commitHashOf(2n, SALT_A, ACCOUNT), storage)).toEqual({
+      status: 'unavailable',
+    });
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  // Anything else is a bug, not the browser's setting: logged, once.
+  it('logs an unexpected read failure once, still as unavailable', () => {
+    const bug = new TypeError('broken');
+    const storage = {
+      getItem: () => {
+        throw bug;
+      },
+      setItem: () => {},
+      removeItem: () => {},
+    };
+    const hash = commitHashOf(2n, SALT_A, ACCOUNT);
+    expect(findCommitSecret(SCOPE, hash, storage)).toEqual({ status: 'unavailable' });
+    expect(findCommitSecret(SCOPE, hash, storage)).toEqual({ status: 'unavailable' });
+    expect(error).toHaveBeenCalledOnce();
+    expect(error).toHaveBeenCalledWith(expect.any(String), bug);
+  });
+
   it('reads corrupt data as no commits, and says so once', () => {
     localStorage.setItem(secretsStorageKey(SCOPE), '{not json');
     expect(secretOf(SCOPE, commitHashOf(2n, SALT_A, ACCOUNT), localStorage)).toBeUndefined();

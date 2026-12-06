@@ -111,7 +111,11 @@ function parseEntries(raw: string): { entries: Entries; unreadable: boolean } {
   try {
     data = JSON.parse(raw);
   } catch (err) {
-    console.error("Stored commit secrets are unreadable; ignoring them", err);
+    // Only the name: the engine's message can quote the input (salts).
+    console.error(
+      "Stored commit secrets are unreadable; ignoring them",
+      err instanceof Error ? err.name : "Error",
+    );
     return { entries: {}, unreadable: true };
   }
   if (typeof data !== "object" || data === null || Array.isArray(data)) {
@@ -194,9 +198,12 @@ export function saveCommitSecret(
   }
 }
 
+let loggedUnexpectedReadError = false;
+
 // The secret for `hash`, if this browser has one that really produces it for
 // this account (a tampered or mixed-up entry is never returned). Never throws.
-// "unavailable" isn't logged: it is the browser's setting, shown in the UI.
+// Blocked storage ("unavailable") isn't logged: it is the browser's setting, shown
+// in the UI.
 export function findCommitSecret(
   scope: SecretScope,
   hash: Hex,
@@ -206,7 +213,15 @@ export function findCommitSecret(
   let entry: StoredEntry | undefined;
   try {
     entry = readEntries(scope, storage).entries[hash.toLowerCase()];
-  } catch {
+  } catch (err) {
+    // A SecurityError is the browser's setting. Anything else is a bug
+    // that would otherwise pass for blocked storage: logged, once (this
+    // runs on every render while it lasts).
+    const blocked = err instanceof DOMException && err.name === "SecurityError";
+    if (!blocked && !loggedUnexpectedReadError) {
+      loggedUnexpectedReadError = true;
+      console.error("Reading the commit secrets failed unexpectedly", err);
+    }
     return { status: "unavailable" };
   }
   if (!entry) return { status: "missing" };

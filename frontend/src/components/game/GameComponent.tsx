@@ -223,7 +223,7 @@ export function GameComponent({
         "This guess was locked in from another browser or device, or this site's data was cleared since. Reveal it from the browser you used to lock it in. If you can't, it counts as a loss once the reveal time runs out.";
       commitHint = onCooldown
         ? cooldownLine
-        : `${cooldownLine} Locking in a new guess replaces the earlier one.`;
+        : `${cooldownLine} Locking in a new guess replaces the earlier one, which then counts as a loss.`;
     }
   }
 
@@ -233,8 +233,8 @@ export function GameComponent({
   const lockedInHint =
     revealSecret &&
     (timeLeft
-      ? `Guess: ${revealSecret.guess.toString()}. ${timeLeft} Reveal it from this browser: it's saved here until then.`
-      : `Guess: ${revealSecret.guess.toString()}. Reveal it from this browser before the reveal time runs out: it's saved here until then.`);
+      ? `Guess: ${revealSecret.guess.toString()}. ${timeLeft} Reveal it from this browser; your guess is only saved here.`
+      : `Guess: ${revealSecret.guess.toString()}. Reveal it from this browser before the reveal time runs out; your guess is only saved here.`);
 
   return (
     <div className='card gameCard'>
@@ -311,8 +311,10 @@ export function GameComponent({
       {/* Always mounted, so a message appearing here is announced. */}
       <div role='status'>
         {commitWarning && <p className='txWarning'>{commitWarning}</p>}
-        {commitHint && <p className='txHint'>{commitHint}</p>}
       </div>
+      {/* Outside the live region: its countdown changes every second, which
+          would have the whole region read out again each time. */}
+      {commitHint && <p className='txHint'>{commitHint}</p>}
       <TxStatus
         state={shownTx.status}
         // This card's callbacks, not the ones stored by the card that sent it

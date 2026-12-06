@@ -204,9 +204,10 @@ contract ScoreSystem is Ownable2Step {
         // which only the player knows, so a producer (or builder or sequencer) without it can't target an
         // outcome, but a player who produces the commit block or colludes with its producer can choose its
         // hash and win every time. On local Anvil any player with RPC access can do the same with their own
-        // salt (evm_snapshot/evm_revert, evm_setNextBlockTimestamp). Assumed chain: local Anvil. `blockhash` and `block.number` don't have L1 semantics on some L2s (e.g. Arbitrum), so
-        // re-check the window and the draw before deploying to one. Use VRF for anything of real value;
-        // see README Limitations.
+        // salt (evm_snapshot/evm_revert, evm_setNextBlockTimestamp). Assumed chain: local Anvil.
+        // `blockhash` and `block.number` don't have L1 semantics on some L2s (e.g. Arbitrum), so re-check
+        // the window and the draw before deploying to one. Use VRF for anything of real value; see README
+        // Limitations.
         uint256 result = (uint256(keccak256(abi.encode(seed, salt, msg.sender))) % 3) + 1;
         bool won = guess == result;
 

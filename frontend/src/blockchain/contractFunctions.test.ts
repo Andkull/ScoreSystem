@@ -13,6 +13,7 @@ import {
 import { parseAccount } from 'viem/accounts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  COMMIT_GAS,
   commitGuess,
   findTransactionReceipt,
   getLatestBlockNumber,
@@ -450,14 +451,22 @@ describe('commit–reveal', () => {
       const hash = await commitGuess(ACCOUNT, 2n);
 
       expect(publicClient.simulateContract).toHaveBeenCalledWith(
-        expect.objectContaining({ functionName: 'commit', args: [hash], blockTag: 'pending' }),
+        expect.objectContaining({
+          functionName: 'commit',
+          args: [hash],
+          blockTag: 'pending',
+          gas: COMMIT_GAS,
+        }),
       );
       const [sent] = writeContract.mock.calls[0]!;
+      // A fixed limit: a wallet estimating at the latest block can still be
+      // inside the cooldown on an idle chain.
       expect(sent).toMatchObject({
         address: CONTRACT,
         functionName: 'commit',
         args: [hash],
         account: ACCOUNT,
+        gas: COMMIT_GAS,
       });
       expect(sent).not.toHaveProperty('blockTag');
     });
@@ -469,11 +478,14 @@ describe('commit–reveal', () => {
       expect(localStorage.getItem(secretsStorageKey(scope))).toBeNull();
     });
 
-    it('forgets the secret when sending fails before there is a hash', async () => {
+    // An RPC or wallet error may come after the transaction was broadcast,
+    // so only a rejected prompt proves nothing went out. A kept secret that
+    // was never used is pruned by the next confirmed commit.
+    it('keeps the secret when sending fails for any other reason', async () => {
       writeContract.mockRejectedValue(new Error('RPC down'));
 
       await expect(commitGuess(ACCOUNT, 2n)).rejects.toThrow('RPC down');
-      expect(localStorage.getItem(secretsStorageKey(scope))).toBeNull();
+      expect(Object.keys(savedEntries())).toHaveLength(1);
     });
 
     it.each([

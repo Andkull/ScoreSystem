@@ -372,9 +372,10 @@ describe('usePlayerData', () => {
     it('is unknown again once reading it fails', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
       vi.mocked(getPlayerData).mockResolvedValue(committed());
+      // The first read works; every later one (the refresh, any poll) fails.
       vi.mocked(getLatestBlockNumber)
-        .mockResolvedValueOnce(42n)
-        .mockRejectedValueOnce(new BaseError('down'));
+        .mockRejectedValue(new BaseError('down'))
+        .mockResolvedValueOnce(42n);
       const { wrapper } = createQueryWrapper();
       const { result } = renderHook(() => usePlayerData(ALICE), { wrapper });
       await waitFor(() => expect(result.current.latestBlock).toBe(42n));

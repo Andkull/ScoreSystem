@@ -108,7 +108,7 @@ describe('getErrorMessage: ScoreSystem custom errors', () => {
     [
       'RevealTooEarly',
       [41n],
-      'Your guess was locked in this block. Try revealing again once the next block is mined.',
+      'Your guess was locked in moments ago. Try revealing again shortly.',
     ],
     [
       'RevealWindowClosed',

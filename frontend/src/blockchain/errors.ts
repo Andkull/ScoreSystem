@@ -41,7 +41,7 @@ const customErrorMessages: {
   NoPendingCommit: () =>
     "There's no locked-in guess to reveal. It may already be revealed; reload the page to see your result.",
   RevealTooEarly: () =>
-    "Your guess was locked in this block. Try revealing again once the next block is mined.",
+    "Your guess was locked in moments ago. Try revealing again shortly.",
   RevealWindowClosed: () =>
     "It's too late to reveal this guess, so this play counts as a loss. You can play again once your cooldown ends.",
   CommitMismatch: () =>
