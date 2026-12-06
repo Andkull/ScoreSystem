@@ -13,7 +13,10 @@ import type {
   PlayerData,
 } from '../../blockchain/contractFunctions';
 import { playGame } from '../../blockchain/contractFunctions';
-import { ResultUnreadableError } from '../../blockchain/txErrors';
+import {
+  ReceiptUnavailableError,
+  ResultUnreadableError,
+} from '../../blockchain/txErrors';
 import {
   AWAITING_WALLET,
   controlledWrite,
@@ -279,5 +282,23 @@ describe('GameComponent', () => {
       expect(playButton()).toBeEnabled();
       expect(console.error).toHaveBeenCalledExactlyOnceWith(revert);
     });
+  });
+
+  it('says why Play Game is disabled while a play is unconfirmed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(playGame).mockImplementation(async (_guess, onSubmitted) => {
+      onSubmitted?.(TX_HASH);
+      throw new ReceiptUnavailableError(TX_HASH, new Error('timeout'));
+    });
+    const { user } = renderGame();
+
+    await user.click(numberButton(2));
+    await user.click(playButton());
+
+    expect(await screen.findByText(/couldn't confirm the transaction yet/)).toBeInTheDocument();
+    expect(playButton()).toBeDisabled();
+    expect(playButton()).toHaveAccessibleDescription(
+      "Sending again is paused so it isn't sent twice.",
+    );
   });
 });

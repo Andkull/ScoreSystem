@@ -471,6 +471,11 @@ button:disabled {
     overflow-wrap: anywhere;
 }
 
+/* Takes focus when a check resolves; the outcome itself is the cue. */
+.txStatus:focus {
+    outline: none;
+}
+
 .txHashLine {
     margin-top: 4px;
 }

@@ -5,6 +5,7 @@ import { chainConfig } from '../../blockchain/chainConfig';
 import { registerPlayer } from '../../blockchain/contractFunctions';
 import { useGameConfig } from '../../hooks/useGameConfig';
 import { usePlayerData } from '../../hooks/usePlayerData';
+import { writeKey } from '../../blockchain/pendingWrites';
 import { useTransaction } from '../../hooks/useTransaction';
 import { shortenAddress } from '../../utils/format';
 import { AdminComponent } from '../admin/AdminComponent';
@@ -106,7 +107,7 @@ export function BodyComponent({ address }: BodyProps) {
     retry,
   } = useGameConfig();
   const { player, error: playerError, refresh } = usePlayerData(address);
-  const registerTx = useTransaction();
+  const registerTx = useTransaction(writeKey(address, 'register'));
   const [playerRetrying, setPlayerRetrying] = useState(false);
 
   // After a successful retry its button disappears with the error, and focus
@@ -246,6 +247,7 @@ export function BodyComponent({ address }: BodyProps) {
             <button
               className='primaryButton fullWidth'
               disabled={!registerTx.canRun}
+              aria-describedby={registerTx.sendDescription}
               onClick={handleRegister}
             >
               {registerTx.pending && <span className='spinner' aria-hidden='true' />}
@@ -257,6 +259,7 @@ export function BodyComponent({ address }: BodyProps) {
             state={registerTx.status}
             onCheckAgain={registerTx.checkAgain}
             checking={registerTx.checking}
+            pausedHintId={registerTx.pausedHintId}
             success="You're registered. Pick a number to play."
           />
           {playerError && (
@@ -291,7 +294,11 @@ export function BodyComponent({ address }: BodyProps) {
         />
 
         {isAdmin && config && (
-          <AdminComponent onGiven={refresh} maxGrant={config.maxAdminGrant} />
+          <AdminComponent
+            account={address}
+            onGiven={refresh}
+            maxGrant={config.maxAdminGrant}
+          />
         )}
       </section>
     </main>

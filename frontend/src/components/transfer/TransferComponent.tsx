@@ -5,6 +5,7 @@ import {
   type PlayerData,
 } from '../../blockchain/contractFunctions';
 import { useMemberLookup } from '../../hooks/useMemberLookup';
+import { writeKey } from '../../blockchain/pendingWrites';
 import { useTransaction } from '../../hooks/useTransaction';
 import { shortenAddress } from '../../utils/format';
 import { parsePoints } from '../../utils/points';
@@ -25,7 +26,9 @@ export function TransferComponent({
 }: TransferProps) {
   const [recipientInput, setRecipientInput] = useState('');
   const [amountInput, setAmountInput] = useState('');
-  const transferTx = useTransaction<{ to: Address; amount: bigint }>();
+  const transferTx = useTransaction<{ to: Address; amount: bigint }>(
+    writeKey(address, 'transfer'),
+  );
   const sent =
     transferTx.status.phase === 'confirmed'
       ? transferTx.status.result
@@ -127,7 +130,12 @@ export function TransferComponent({
       />
       {amountError && <p className='txError fieldMessage'>{amountError}</p>}
 
-      <button type='submit' className='primaryButton' disabled={!canTransfer}>
+      <button
+        type='submit'
+        className='primaryButton'
+        disabled={!canTransfer}
+        aria-describedby={transferTx.sendDescription}
+      >
         {transferTx.pending && <span className='spinner' aria-hidden='true' />}
         {transferTx.pending ? 'Transferring...' : 'Transfer Points'}
       </button>
@@ -136,6 +144,7 @@ export function TransferComponent({
         state={transferTx.status}
         onCheckAgain={transferTx.checkAgain}
         checking={transferTx.checking}
+        pausedHintId={transferTx.pausedHintId}
         success={
           sent &&
           `Sent ${sent.amount.toString()} points to ${shortenAddress(sent.to)}.`

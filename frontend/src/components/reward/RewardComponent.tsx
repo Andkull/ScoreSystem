@@ -1,5 +1,6 @@
 import type { Address } from 'viem';
 import { buyTshirt, type PlayerData } from '../../blockchain/contractFunctions';
+import { writeKey } from '../../blockchain/pendingWrites';
 import { useTransaction } from '../../hooks/useTransaction';
 import { CardHeading } from '../ui/CardHeading';
 import { CheckIcon, ShirtIcon } from '../ui/Icons';
@@ -18,7 +19,7 @@ export function RewardComponent({
   tshirtCost,
   onPurchased,
 }: RewardProps) {
-  const buyTx = useTransaction();
+  const buyTx = useTransaction(writeKey(address, 'tshirt'));
 
   const registered = player?.registered ?? false;
   const owned = player?.wonTshirt ?? false;
@@ -89,6 +90,7 @@ export function RewardComponent({
         state={buyTx.status}
         onCheckAgain={buyTx.checkAgain}
         checking={buyTx.checking}
+        pausedHintId={buyTx.pausedHintId}
         success={`T-shirt claimed! ${costText} points spent.`}
       />
 
@@ -99,6 +101,7 @@ export function RewardComponent({
         <button
           className={owned ? 'secondaryButton' : 'primaryButton'}
           disabled={!canBuy}
+          aria-describedby={buyTx.sendDescription}
           onClick={handleBuy}
         >
           {buyTx.pending && <span className='spinner' aria-hidden='true' />}

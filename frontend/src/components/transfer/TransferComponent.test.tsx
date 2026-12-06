@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { TransactionReceipt } from 'viem';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -126,6 +126,9 @@ describe('TransferComponent transaction lifecycle', () => {
       await screen.findByText(/couldn't confirm the transaction yet/),
     ).toBeInTheDocument();
     expect(sendButton()).toBeDisabled();
+    expect(sendButton()).toHaveAccessibleDescription(
+      "Sending again is paused so it isn't sent twice.",
+    );
     // Editing the form doesn't unblock it: the first one may still land.
     await user.type(screen.getByLabelText('Amount'), '1');
     expect(screen.getByText(/couldn't confirm the transaction yet/)).toBeInTheDocument();
@@ -142,5 +145,25 @@ describe('TransferComponent transaction lifecycle', () => {
     ).toBeInTheDocument();
     expect(findTransactionReceipt).toHaveBeenCalledExactlyOnceWith(TX_HASH);
     expect(sendButton()).toBeEnabled();
+    expect(sendButton()).not.toHaveAccessibleDescription();
+  });
+
+  it('stays blocked after the card remounts for the same account', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(transferPoints).mockImplementation(async (_to, _amount, onSubmitted) => {
+      onSubmitted?.(TX_HASH);
+      throw new ReceiptUnavailableError(TX_HASH, new Error('timeout'));
+    });
+    const { user } = renderTransfer();
+    await user.type(screen.getByLabelText('Amount'), '5');
+    await user.click(sendButton());
+    expect(await screen.findByText(/couldn't confirm the transaction yet/)).toBeInTheDocument();
+
+    // e.g. switching accounts away and back remounts every card.
+    cleanup();
+    renderTransfer();
+    expect(screen.getByText(/couldn't confirm the transaction yet/)).toBeInTheDocument();
+    expect(screen.getByText(TX_HASH)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Check again' })).toBeInTheDocument();
   });
 });

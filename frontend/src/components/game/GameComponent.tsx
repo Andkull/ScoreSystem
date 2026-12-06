@@ -7,6 +7,7 @@ import {
   type PlayerData,
 } from '../../blockchain/contractFunctions';
 import { useNow } from '../../hooks/useNow';
+import { writeKey } from '../../blockchain/pendingWrites';
 import { useTransaction } from '../../hooks/useTransaction';
 import { CardHeading } from '../ui/CardHeading';
 import { TxStatus } from '../ui/TxStatus';
@@ -37,7 +38,7 @@ export function GameComponent({
   onPlayed,
 }: GameProps) {
   const [guess, setGuess] = useState<bigint>();
-  const playTx = useTransaction<GameResult>();
+  const playTx = useTransaction<GameResult>(writeKey(address, 'play'));
   // From the confirmed transaction's GamePlayed event.
   const result =
     playTx.status.phase === 'confirmed' ? playTx.status.result : undefined;
@@ -106,6 +107,7 @@ export function GameComponent({
         <button
           className='primaryButton playButton'
           disabled={!canPlay || guess === undefined}
+          aria-describedby={playTx.sendDescription}
           onClick={handlePlay}
         >
           {playTx.pending && <span className='spinner' aria-hidden='true' />}
@@ -124,6 +126,7 @@ export function GameComponent({
         state={playTx.status}
         onCheckAgain={playTx.checkAgain}
         checking={playTx.checking}
+        pausedHintId={playTx.pausedHintId}
         success={
           result && (
             <div className={`gameResult ${result.won ? 'won' : 'lost'}`}>

@@ -39,10 +39,14 @@ function minedReceipt(status: 'success' | 'reverted') {
 // A hook whose last write was sent but whose receipt couldn't be fetched.
 async function renderUnconfirmed(
   fromReceipt: (receipt: TransactionReceipt) => string = () => 'from receipt',
+  key?: string,
 ) {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   const onSettled = vi.fn(async () => {});
-  const hook = renderHook(() => useTransaction<string>());
+  const hook = renderHook(
+    ({ writeKey }: { writeKey?: string }) => useTransaction<string>(writeKey),
+    { initialProps: { writeKey: key } },
+  );
   await act(async () => {
     await hook.result.current.run(
       async ({ onSubmitted }) => {
@@ -547,7 +551,7 @@ describe('useTransaction', () => {
       expect(result.current.status).toMatchObject({
         phase: 'unconfirmed',
         hash: HASH,
-        stillUnconfirmed: true,
+        failedChecks: 1,
       });
       expect(onSettled).not.toHaveBeenCalled();
       expect(result.current.canRun).toBe(false);
@@ -564,10 +568,11 @@ describe('useTransaction', () => {
 
       expect(result.current.status).toMatchObject({
         phase: 'unconfirmed',
-        stillUnconfirmed: true,
+        failedChecks: 1,
       });
       expect(console.error).toHaveBeenLastCalledWith(
         'Checking the transaction again failed',
+        HASH,
         rpcDown,
       );
     });
@@ -609,6 +614,77 @@ describe('useTransaction', () => {
       });
       expect(findTransactionReceipt).toHaveBeenCalledOnce();
       expect(result.current.checking).toBe(false);
+    });
+
+    it('counts each failed check, so each one is announced', async () => {
+      const { result } = await renderUnconfirmed();
+      vi.mocked(findTransactionReceipt).mockResolvedValue(undefined);
+
+      await act(async () => {
+        await result.current.checkAgain();
+      });
+      await act(async () => {
+        await result.current.checkAgain();
+      });
+      expect(result.current.status).toMatchObject({
+        phase: 'unconfirmed',
+        failedChecks: 2,
+      });
+    });
+  });
+
+  describe('unconfirmed across remounts (keyed by account and write)', () => {
+    const A = '0xaaaa:transfer';
+    const B = '0xbbbb:transfer';
+
+    it('stays blocked for its account only, and Check again still works', async () => {
+      const { result, rerender } = await renderUnconfirmed(undefined, A);
+      expect(result.current.canRun).toBe(false);
+
+      rerender({ writeKey: B });
+      expect(result.current.status).toEqual({ phase: 'idle' });
+      expect(result.current.canRun).toBe(true);
+
+      rerender({ writeKey: A });
+      expect(result.current.status).toMatchObject({ phase: 'unconfirmed', hash: HASH });
+      expect(result.current.canRun).toBe(false);
+
+      vi.mocked(findTransactionReceipt).mockResolvedValue(minedReceipt('success'));
+      await act(async () => {
+        await result.current.checkAgain();
+      });
+      expect(result.current.status).toMatchObject({ phase: 'confirmed', hash: HASH });
+      expect(result.current.canRun).toBe(true);
+    });
+
+    it('stays blocked when the card unmounts and mounts again', async () => {
+      const { unmount } = await renderUnconfirmed(undefined, A);
+      unmount();
+
+      const { result } = renderHook(() => useTransaction<string>(A));
+      expect(result.current.status).toMatchObject({ phase: 'unconfirmed', hash: HASH });
+      expect(result.current.canRun).toBe(false);
+
+      const action = vi.fn(async () => 'again');
+      await act(async () => {
+        await result.current.run(action);
+      });
+      expect(action).not.toHaveBeenCalled();
+    });
+
+    it('blocks a remounted card while the first send is still in flight', async () => {
+      const first = renderHook(() => useTransaction<string>(A));
+      const action = deferred<string>();
+      act(() => {
+        void first.result.current.run(() => action.promise);
+      });
+      first.unmount();
+
+      const { result } = renderHook(() => useTransaction<string>(A));
+      expect(result.current.canRun).toBe(false);
+
+      act(() => action.resolve('done'));
+      await waitFor(() => expect(result.current.canRun).toBe(true));
     });
   });
 });

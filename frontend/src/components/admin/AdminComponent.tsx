@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import type { Address } from 'viem';
 import { adminGivePoints } from '../../blockchain/contractFunctions';
 import { useMemberLookup } from '../../hooks/useMemberLookup';
+import { writeKey } from '../../blockchain/pendingWrites';
 import { useTransaction } from '../../hooks/useTransaction';
 import { shortenAddress } from '../../utils/format';
 import { parsePoints } from '../../utils/points';
@@ -10,6 +11,8 @@ import { ShieldIcon } from '../ui/Icons';
 import { TxStatus } from '../ui/TxStatus';
 
 type AdminProps = {
+  // The admin's account, so an unconfirmed award survives a remount.
+  account?: Address;
   onGiven: () => Promise<void>;
   // The contract's MAX_ADMIN_GRANT. The panel only renders once the config
   // (which includes the owner) has loaded, so this is always known; the
@@ -18,10 +21,12 @@ type AdminProps = {
 };
 
 // Only rendered for the contract admin; the contract enforces it regardless.
-export function AdminComponent({ onGiven, maxGrant }: AdminProps) {
+export function AdminComponent({ account, onGiven, maxGrant }: AdminProps) {
   const [memberInput, setMemberInput] = useState('');
   const [amountInput, setAmountInput] = useState('');
-  const giveTx = useTransaction<{ to: Address; amount: bigint }>();
+  const giveTx = useTransaction<{ to: Address; amount: bigint }>(
+    writeKey(account, 'admin'),
+  );
   const given =
     giveTx.status.phase === 'confirmed' ? giveTx.status.result : undefined;
 
@@ -140,7 +145,12 @@ export function AdminComponent({ onGiven, maxGrant }: AdminProps) {
         </div>
       </div>
 
-      <button type='submit' className='primaryButton' disabled={!canGive}>
+      <button
+        type='submit'
+        className='primaryButton'
+        disabled={!canGive}
+        aria-describedby={giveTx.sendDescription}
+      >
         {giveTx.pending && <span className='spinner' aria-hidden='true' />}
         {giveTx.pending ? 'Giving...' : 'Give Points'}
       </button>
@@ -149,6 +159,7 @@ export function AdminComponent({ onGiven, maxGrant }: AdminProps) {
         state={giveTx.status}
         onCheckAgain={giveTx.checkAgain}
         checking={giveTx.checking}
+        pausedHintId={giveTx.pausedHintId}
         success={
           given &&
           `Gave ${given.amount.toString()} points to ${shortenAddress(given.to)}.`

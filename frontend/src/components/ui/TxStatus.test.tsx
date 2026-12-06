@@ -174,20 +174,84 @@ describe('TxStatus', () => {
       expect(onCheckAgain).toHaveBeenCalledOnce();
     });
 
-    it('disables Check again while checking', () => {
-      render(<TxStatus state={UNCONFIRMED} onCheckAgain={vi.fn()} checking />);
-      expect(screen.getByRole('button', { name: 'Checking...' })).toBeDisabled();
+    it('stays focusable and shows it is busy while checking', async () => {
+      const onCheckAgain = vi.fn();
+      render(<TxStatus state={UNCONFIRMED} onCheckAgain={onCheckAgain} checking />);
+      const button = screen.getByRole('button', { name: 'Checking...' });
+      expect(button).toBeEnabled();
+      expect(button).toHaveAttribute('aria-disabled', 'true');
+      expect(button).toHaveAttribute('aria-busy', 'true');
+      expect(button.querySelector('.spinner')).not.toBeNull();
+
+      await userEvent.click(button);
+      expect(onCheckAgain).not.toHaveBeenCalled();
     });
 
-    it('notes politely when it is still not confirmed', () => {
-      render(
+    it('keeps focus on the button during the check, then moves it to the status', () => {
+      const { container, rerender } = render(
+        <TxStatus state={UNCONFIRMED} onCheckAgain={vi.fn()} />,
+      );
+      const button = screen.getByRole('button', { name: 'Check again' });
+      button.focus();
+
+      rerender(<TxStatus state={UNCONFIRMED} onCheckAgain={vi.fn()} checking />);
+      expect(button).toHaveFocus();
+
+      rerender(
         <TxStatus
-          state={{ ...UNCONFIRMED, stillUnconfirmed: true }}
+          state={{ phase: 'confirmed', hash: HASH, result: undefined }}
           onCheckAgain={vi.fn()}
         />,
       );
+      const box = container.firstElementChild;
+      expect(box).toHaveAttribute('tabindex', '-1');
+      expect(box).toHaveFocus();
+    });
+
+    it("doesn't take focus from elsewhere when the check resolves", () => {
+      const { rerender } = render(
+        <>
+          <input aria-label='Amount' />
+          <TxStatus state={UNCONFIRMED} onCheckAgain={vi.fn()} />
+        </>,
+      );
+      const input = screen.getByLabelText('Amount');
+      input.focus();
+      rerender(
+        <>
+          <input aria-label='Amount' />
+          <TxStatus state={{ phase: 'failed', hash: HASH, message: REVERTED }} />
+        </>,
+      );
+      expect(input).toHaveFocus();
+    });
+
+    it('says what to do when it is still not confirmed', () => {
+      render(
+        <TxStatus state={{ ...UNCONFIRMED, failedChecks: 1 }} onCheckAgain={vi.fn()} />,
+      );
       expect(screen.getByRole('status')).toHaveTextContent(
-        'Still not confirmed. Try again in a moment.',
+        'Still not confirmed. Check again in a moment. If your wallet shows it was cancelled or replaced, reload the page.',
+      );
+    });
+
+    it('re-announces each failed check with a fresh line', () => {
+      const { rerender } = render(
+        <TxStatus state={{ ...UNCONFIRMED, failedChecks: 1 }} onCheckAgain={vi.fn()} />,
+      );
+      const first = screen.getByText(/^Still not confirmed/);
+      rerender(
+        <TxStatus state={{ ...UNCONFIRMED, failedChecks: 2 }} onCheckAgain={vi.fn()} />,
+      );
+      const second = screen.getByText(/^Still not confirmed/);
+      expect(second).not.toBe(first);
+      expect(first).not.toBeInTheDocument();
+    });
+
+    it('gives the paused hint the id the send button points to', () => {
+      render(<TxStatus state={UNCONFIRMED} pausedHintId='transfer-paused' />);
+      expect(document.getElementById('transfer-paused')).toHaveTextContent(
+        "Sending again is paused so it isn't sent twice.",
       );
     });
   });
