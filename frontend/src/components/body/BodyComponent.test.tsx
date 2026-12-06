@@ -96,9 +96,16 @@ describe('BodyComponent admin gate', () => {
   });
 
   it('still renders the game for everyone when the config read fails', () => {
-    // A failed read leaves the config undefined, same as while loading.
-    vi.mocked(useGameConfig).mockReturnValue(undefined);
+    // The chain alert explains the failure; the cards stay on screen around it.
+    vi.mocked(useGameConfig).mockReturnValue(
+      configState({
+        config: undefined,
+        error: { unreachable: false, message: 'Something went wrong.', attempt: 1 },
+      }),
+    );
     render(<BodyComponent address={OWNER} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong.');
+    expect(screen.queryByTestId('admin-panel')).not.toBeInTheDocument();
     expect(screen.getByTestId('game-card')).toBeInTheDocument();
     expect(screen.getByTestId('transfer-card')).toBeInTheDocument();
     expect(screen.getByTestId('reward-card')).toBeInTheDocument();
