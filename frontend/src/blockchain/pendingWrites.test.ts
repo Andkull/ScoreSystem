@@ -6,12 +6,23 @@ import {
   pendingWritesForTests,
   setOutcome,
   startWrite,
+  writeKey,
 } from './pendingWrites';
 
 const KEY = '0xabc:transfer';
 const HASH = `0x${'ab'.repeat(32)}` as const;
 
 afterEach(() => pendingWritesForTests.clear());
+
+// Commit and reveal are separate writes: a reveal must not be blocked by, or
+// overwrite, the commit's outcome (#18).
+describe('writeKey', () => {
+  it('keeps the commit and the reveal of one account apart', () => {
+    const account = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
+    expect(writeKey(account, 'commit')).toBe(`${account.toLowerCase()}:commit`);
+    expect(writeKey(account, 'commit')).not.toBe(writeKey(account, 'reveal'));
+  });
+});
 
 // Store-level rules the hook can't reach on its own (its lock blocks a
 // second run while a refresh is in progress).

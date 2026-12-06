@@ -5,7 +5,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import type { Address } from "viem";
-import { getPlayerData } from "../blockchain/contractFunctions";
+import { getLatestBlockNumber, getPlayerData } from "../blockchain/contractFunctions";
 import { getErrorMessage } from "../blockchain/errors";
 import { useHeldError } from "./useHeldError";
 
@@ -13,6 +13,12 @@ import { useHeldError } from "./useHeldError";
 // updates all of them (the sender and any recipient shown on screen).
 // The key's second element is the player's address as the caller passed it.
 const PLAYERS_KEY = ["player"] as const;
+
+// The chain's latest block, for the reveal window countdown (#18). Read only
+// while the player has a commit waiting to be revealed, and polled then: the
+// window is counted in blocks, which pass without any write from this app.
+const BLOCK_KEY = ["blockNumber"] as const;
+const BLOCK_POLL_MS = 12_000;
 
 export type RefreshOptions = {
   // False: never reject (the profile's Retry shows a failed read through
@@ -30,6 +36,18 @@ export function usePlayerData(address?: Address) {
     queryFn: address ? () => getPlayerData(address) : skipToken,
   });
 
+  const commitPending =
+    address !== undefined &&
+    !query.isError &&
+    query.data !== undefined &&
+    query.data.commitBlock !== 0n;
+  const blockQuery = useQuery({
+    queryKey: BLOCK_KEY,
+    queryFn: commitPending ? getLatestBlockNumber : skipToken,
+    // Nothing to count down once the contract says the window passed.
+    refetchInterval: commitPending && !query.data.commitExpired ? BLOCK_POLL_MS : false,
+  });
+
   // Keeps the error (and the Retry next to it) on screen while a refetch of
   // the same address runs; see useHeldError.
   const shownError = useHeldError(query, address);
@@ -39,6 +57,11 @@ export function usePlayerData(address?: Address) {
     // (TanStack keeps the old data when a refetch fails).
     player: query.isError ? undefined : query.data,
     error: shownError ? getErrorMessage(shownError) : undefined,
+    // Undefined until read, and without a pending commit. Only a countdown:
+    // the contract decides what can still be revealed.
+    // A failed poll leaves the old number behind (TanStack keeps it), which
+    // would freeze the count: unknown instead.
+    latestBlock: commitPending && !blockQuery.isError ? blockQuery.data : undefined,
     // Refetches every player on screen. Resolves once fresh data has reached
     // the components, so callers such as useTransaction keep buttons pending
     // until the screen is up to date. Rejects if this player's refetch, or
@@ -61,6 +84,10 @@ export function usePlayerData(address?: Address) {
         watchedQueries().map((q) => [q.queryHash, q.state.errorUpdateCount]),
       );
       try {
+        // The block number too, started but not awaited: it is only a
+        // countdown, so a slow read mustn't hold the write's lock, and its
+        // failure never counts (the client logs it).
+        void queryClient.invalidateQueries({ queryKey: BLOCK_KEY });
         await queryClient.invalidateQueries({ queryKey: PLAYERS_KEY });
       } finally {
         // invalidateQueries settles when the cache is updated, but observers

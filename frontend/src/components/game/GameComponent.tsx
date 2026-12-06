@@ -1,11 +1,14 @@
-import { useState } from 'react';
-import type { Address } from 'viem';
+import { useMemo, useState } from 'react';
+import { zeroHash, type Address, type Hex } from 'viem';
 import {
-  playGame,
+  commitGuess,
   readGameResult,
+  revealGuess,
   type GameResult,
   type PlayerData,
 } from '../../blockchain/contractFunctions';
+import { chainConfig } from '../../blockchain/chainConfig';
+import { appSecretScope, findCommitSecret } from '../../blockchain/commitSecrets';
 import { useNow } from '../../hooks/useNow';
 import { writeKey } from '../../blockchain/pendingWrites';
 import { useTransaction } from '../../hooks/useTransaction';
@@ -18,6 +21,9 @@ type GameProps = {
   player?: PlayerData;
   cooldownTime?: bigint;
   winReward?: bigint;
+  // The chain's latest block while a commit is pending (usePlayerData), for
+  // the reveal window countdown. Undefined until read.
+  latestBlock?: bigint;
   onPlayed: () => Promise<void>;
 };
 
@@ -47,18 +53,35 @@ function formatCooldown(cooldownTime?: bigint) {
     : `${formatDuration(seconds)} cooldown`;
 }
 
+// Sepolia: a block every 12 s, so the reveal window can be told as time.
+// On a local chain blocks come only with transactions, so no count is given.
+const TIMED_CHAINS: Record<number, number> = { 11155111: 12 };
+
+// "About N minutes left", where the chain's block time is known.
+function timeLeftToReveal(blocksLeft: bigint | undefined): string | undefined {
+  const blockSeconds = TIMED_CHAINS[chainConfig.chainId];
+  if (blocksLeft === undefined || blockSeconds === undefined) return undefined;
+  const seconds = Number(blocksLeft) * blockSeconds;
+  if (seconds < 60) return 'Less than a minute left to reveal it.';
+  const minutes = Math.ceil(seconds / 60);
+  return `About ${minutes} ${minutes === 1 ? 'minute' : 'minutes'} left to reveal it.`;
+}
+
+// A play is two writes (#18): "Lock in guess" commits a hash of the guess and
+// a random salt kept in this browser (commitSecrets), then "Reveal guess"
+// sends them and gets the result. The player's on-chain commit decides which
+// one is offered, so a reload, or coming back later, resumes at the reveal.
 export function GameComponent({
   address,
   player,
   cooldownTime,
   winReward,
+  latestBlock,
   onPlayed,
 }: GameProps) {
   const [guess, setGuess] = useState<bigint>();
-  const playTx = useTransaction<GameResult>(writeKey(address, 'play'));
-  // From the confirmed transaction's GamePlayed event.
-  const result =
-    playTx.status.phase === 'confirmed' ? playTx.status.result : undefined;
+  const commitTx = useTransaction<Hex>(writeKey(address, 'commit'));
+  const revealTx = useTransaction<GameResult>(writeKey(address, 'reveal'));
   const now = useNow();
 
   const registered = player?.registered ?? false;
@@ -67,30 +90,151 @@ export function GameComponent({
   const secondsLeft = Math.max(0, Number(nextPlayAt) - Math.floor(now / 1000));
   const onCooldown = secondsLeft > 0;
   const ready = registered && !onCooldown;
-  const canPlay = ready && playTx.canRun;
-  // Busy (a write in flight or unconfirmed): aria-disabled rather than
-  // disabled, so keyboard focus stays on the button; `disabled` is for
-  // invalid input only.
-  const busy = !playTx.canRun;
 
-  const badgeText = ready
-    ? 'Ready to play'
-    : onCooldown
-      ? `Next play in ${formatDuration(secondsLeft)}`
-      : formatCooldown(cooldownTime);
+  // The commit on chain, if any.
+  const commitHash = player?.commitHash ?? zeroHash;
+  const committed = commitHash !== zeroHash;
+  const revealMined =
+    revealTx.status.phase === 'confirmed' || revealTx.status.phase === 'unreadable';
+  // Its secret, if this browser has it. Read again when the on-chain commit
+  // changes: commitGuess saves the secret before sending, so it is there by
+  // the time the refreshed player shows the commit.
+  const storedLookup = useMemo(
+    () =>
+      address && committed
+        ? findCommitSecret(appSecretScope(address), commitHash)
+        : undefined,
+    [address, committed, commitHash],
+  );
+  // A blocked read isn't kept: it is tried again on every render, so allowing
+  // site data takes effect without a remount (and the read is cheap).
+  const lookup =
+    storedLookup?.status === 'unavailable' && address
+      ? findCommitSecret(appSecretScope(address), commitHash)
+      : storedLookup;
+
+  // A block number from before the commit is a stale read (e.g. a restarted
+  // local chain): not used.
+  const latest =
+    latestBlock !== undefined && player !== undefined && latestBlock >= player.commitBlock
+      ? latestBlock
+      : undefined;
+  const deadline = player?.revealDeadlineBlock ?? 0n;
+  // A reveal sent now mines in the next block, which must be no later than
+  // the deadline. The contract's flag is only as fresh as the last read.
+  const expired =
+    committed &&
+    (player?.commitExpired === true || (latest !== undefined && latest >= deadline));
+  // Blocks the reveal can still land in. Only a countdown: Reveal is never
+  // held back on it (right after the commit, the reveal mines in the next
+  // block).
+  const blocksLeft = latest !== undefined && latest < deadline ? deadline - latest : undefined;
+
+  // A reveal in flight, or mined while the player still shows its commit:
+  // only its outcome is shown.
+  const revealSettling = revealTx.pending || (revealMined && committed);
+  // A mined commit the page couldn't refresh after: what is on screen is out
+  // of date, so nothing new is sent until it is.
+  const commitStale =
+    (commitTx.status.phase === 'confirmed' || commitTx.status.phase === 'unreadable') &&
+    commitTx.status.refreshFailed === true;
+
+  // The secret to reveal with, only while there is one to reveal.
+  const revealSecret =
+    committed && !expired && !revealSettling && lookup?.status === 'found'
+      ? lookup.secret
+      : undefined;
+  const revealable = revealSecret !== undefined;
+
+  // Commit and reveal are one play: neither starts while the other runs or
+  // is unconfirmed.
+  const bothIdle = commitTx.canRun && revealTx.canRun;
+  const canPick = ready && bothIdle && !commitStale && !revealable && !revealSettling;
+  const canCommit = canPick && guess !== undefined;
+  const canReveal = revealable && bothIdle && !commitStale;
+  // Busy: aria-disabled rather than disabled, so keyboard focus stays on the
+  // button; `disabled` is for what the player can't do yet.
+  const busy = !bothIdle;
+
+  const revealMode = revealTx.pending || revealable;
+  const showControls = !(revealMined && committed);
+  const lockDisabled = !ready || guess === undefined || commitStale;
+  const revealDisabled = commitStale || (!revealable && !revealTx.pending);
+  // The one status area shows the write in progress or last settled; an
+  // unconfirmed commit wins, since it is what blocks sending.
+  const shownTx =
+    commitTx.status.phase !== 'unconfirmed' && revealTx.status.phase !== 'idle'
+      ? revealTx
+      : commitTx;
+  const showingReveal = shownTx === revealTx;
+
+  const badgeText = revealMode
+    ? 'Reveal pending'
+    : ready
+      ? 'Ready to play'
+      : onCooldown
+        ? `Next play in ${formatDuration(secondsLeft)}`
+        : formatCooldown(cooldownTime);
 
   const winText =
     winReward === undefined ? 'You won!' : `You won! +${pointsLabel(winReward)}`;
 
-  async function handlePlay() {
-    if (!canPlay || guess === undefined) return;
-    const outcome = await playTx.run(
-      (tx) => playGame(address, guess, tx.onSubmitted),
+  const result =
+    revealTx.status.phase === 'confirmed' ? revealTx.status.result : undefined;
+
+  async function handleCommit() {
+    if (!canCommit || guess === undefined) return;
+    // A new play: the last reveal's result goes.
+    revealTx.reset();
+    const outcome = await commitTx.run(
+      (tx) => commitGuess(address, guess, tx.onSubmitted),
       onPlayed,
-      readGameResult,
     );
     if (outcome) setGuess(undefined);
   }
+
+  async function handleReveal() {
+    if (!canReveal || !revealSecret) return;
+    commitTx.reset();
+    await revealTx.run(
+      (tx) => revealGuess(address, revealSecret, tx.onSubmitted),
+      onPlayed,
+      readGameResult,
+    );
+  }
+
+  // Why the on-chain commit can't be revealed here, and when the next play
+  // is. While the window is open a missing secret isn't a loss yet: it may
+  // be revealed from the browser that has it.
+  const cooldownLine = onCooldown
+    ? `You can play again in ${formatDuration(secondsLeft)}.`
+    : 'You can play again now.';
+  let commitWarning: string | undefined;
+  let commitHint: string | undefined;
+  if (committed && !revealSettling && !revealable) {
+    if (expired) {
+      commitWarning = "You didn't reveal this guess in time, so it counts as a loss.";
+      commitHint = cooldownLine;
+    } else if (lookup?.status === 'unavailable') {
+      commitWarning =
+        "Your browser isn't letting this site read its saved data, so your guess can't be revealed from here yet. Allow site data for this page and reload; your guess can still be revealed until the reveal time runs out.";
+    } else if (lookup?.status === 'missing') {
+      commitWarning =
+        "This guess was locked in from another browser or device, or this site's data was cleared since. Reveal it from the browser you used to lock it in. If you can't, it counts as a loss once the reveal time runs out.";
+      commitHint = onCooldown
+        ? cooldownLine
+        : `${cooldownLine} Locking in a new guess replaces the earlier one, which then counts as a loss.`;
+    }
+  }
+
+  // "Guess: 2." rather than "is locked in": the confirmation above it says
+  // that right after the commit.
+  const timeLeft = timeLeftToReveal(blocksLeft);
+  const lockedInHint =
+    revealSecret &&
+    (timeLeft
+      ? `Guess: ${revealSecret.guess.toString()}. ${timeLeft} Reveal it from this browser; your guess is only saved here.`
+      : `Guess: ${revealSecret.guess.toString()}. Reveal it from this browser before the reveal time runs out; your guess is only saved here.`);
 
   return (
     <div className='card gameCard'>
@@ -100,7 +244,7 @@ export function GameComponent({
         title='Guess the Number'
         aside={
           badgeText && (
-            <span className={`badge ${ready ? 'ready' : ''}`}>
+            <span className={`badge ${ready && !revealMode ? 'ready' : ''}`}>
               <ClockIcon size={13} />
               {badgeText}
             </span>
@@ -109,72 +253,96 @@ export function GameComponent({
       />
 
       <p className='description'>
-        Pick a number between 1 and 3.{' '}
+        Pick 1–3 and lock it in, then reveal it to see if you won. Locking in
+        first keeps your guess secret until the number is drawn, so playing
+        takes two wallet confirmations.{' '}
         {winReward === undefined
           ? 'Guess correctly to earn points.'
           : `Guess correctly and earn ${pointsLabel(winReward)}.`}
       </p>
 
-      <div className='gameControls'>
-        <div className='numberButtons'>
-          {GUESSES.map((number) => (
-            <button
-              key={number.toString()}
-              className={guess === number ? 'selected' : ''}
-              disabled={!canPlay}
-              onClick={() => setGuess(number)}
-              aria-pressed={guess === number}
-            >
-              {number.toString()}
-            </button>
-          ))}
-        </div>
+      {showControls && (
+        <div className='gameControls'>
+          {/* Left out, not swapped, in reveal mode: the button below stays
+              the same element, so focus stays on it when Lock in guess
+              becomes Reveal guess. */}
+          {!revealMode && (
+            <div className='numberButtons'>
+              {GUESSES.map((number) => (
+                <button
+                  key={number.toString()}
+                  className={guess === number ? 'selected' : ''}
+                  disabled={!canPick}
+                  onClick={() => setGuess(number)}
+                  aria-pressed={guess === number}
+                >
+                  {number.toString()}
+                </button>
+              ))}
+            </div>
+          )}
 
-        <button
-          className='primaryButton playButton'
-          disabled={!ready || guess === undefined}
-          aria-disabled={busy || undefined}
-          aria-describedby={playTx.sendDescription}
-          onClick={handlePlay}
-        >
-          {playTx.pending && <span className='spinner' aria-hidden='true' />}
-          {playTx.pending ? 'Playing...' : 'Play Game'}
-        </button>
-      </div>
+          <button
+            className='primaryButton playButton'
+            disabled={revealMode ? revealDisabled : lockDisabled}
+            aria-disabled={busy || undefined}
+            aria-describedby={shownTx.sendDescription}
+            onClick={revealMode ? handleReveal : handleCommit}
+          >
+            {(revealMode ? revealTx.pending : commitTx.pending) && (
+              <span className='spinner' aria-hidden='true' />
+            )}
+            {revealMode
+              ? revealTx.pending
+                ? 'Revealing...'
+                : 'Reveal guess'
+              : commitTx.pending
+                ? 'Locking in...'
+                : 'Lock in guess'}
+          </button>
+        </div>
+      )}
 
       {!address && <p className='txHint'>Connect your wallet to play.</p>}
       {address && player && !registered && (
         <p className='txHint'>Register in your profile to play.</p>
       )}
-      {canPlay && guess === undefined && !result && (
-        <p className='txHint'>Choose a number, then press Play Game.</p>
-      )}
+      {lockedInHint && <p className='txHint'>{lockedInHint}</p>}
+      {/* Always mounted, so a message appearing here is announced. */}
+      <div role='status'>
+        {commitWarning && <p className='txWarning'>{commitWarning}</p>}
+      </div>
+      {/* Outside the live region: its countdown changes every second, which
+          would have the whole region read out again each time. */}
+      {commitHint && <p className='txHint'>{commitHint}</p>}
       <TxStatus
-        state={playTx.status}
+        state={shownTx.status}
         // This card's callbacks, not the ones stored by the card that sent it
         // (it may have remounted).
         onCheckAgain={() =>
-          void playTx.checkAgain({ onSettled: onPlayed, fromReceipt: readGameResult })
+          void (showingReveal
+            ? revealTx.checkAgain({ onSettled: onPlayed, fromReceipt: readGameResult })
+            : commitTx.checkAgain({ onSettled: onPlayed }))
         }
-        checking={playTx.checking}
-        pausedHintId={playTx.pausedHintId}
+        checking={shownTx.checking}
+        pausedHintId={shownTx.pausedHintId}
         success={
-          result && (
-            <div className={`gameResult ${result.won ? 'won' : 'lost'}`}>
-              <span className='gameResultIcon'>
-                {result.won ? <CheckIcon size={18} /> : <CrossIcon size={18} />}
-              </span>
-              <div>
-                <strong>
-                  {result.won ? winText : 'Not this time'}
-                </strong>
-                <span>
-                  You guessed {result.guessedNumber.toString()}, the number was{' '}
-                  {result.correctNumber.toString()}.
-                </span>
-              </div>
-            </div>
-          )
+          showingReveal
+            ? result && (
+                <div className={`gameResult ${result.won ? 'won' : 'lost'}`}>
+                  <span className='gameResultIcon'>
+                    {result.won ? <CheckIcon size={18} /> : <CrossIcon size={18} />}
+                  </span>
+                  <div>
+                    <strong>{result.won ? winText : 'Not this time'}</strong>
+                    <span>
+                      You guessed {result.guessedNumber.toString()}, the number was{' '}
+                      {result.correctNumber.toString()}.
+                    </span>
+                  </div>
+                </div>
+              )
+            : 'Your guess is locked in. Reveal it to see if you won.'
         }
       />
     </div>

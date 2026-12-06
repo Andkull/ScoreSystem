@@ -106,7 +106,7 @@ export function BodyComponent({ address }: BodyProps) {
     retrying,
     retry,
   } = useGameConfig();
-  const { player, error: playerError, refresh } = usePlayerData(address);
+  const { player, error: playerError, refresh, latestBlock } = usePlayerData(address);
   const registerTx = useTransaction(writeKey(address, 'register'));
   const [playerRetrying, setPlayerRetrying] = useState(false);
 
@@ -206,6 +206,7 @@ export function BodyComponent({ address }: BodyProps) {
           player={player}
           cooldownTime={config?.cooldownTime}
           winReward={config?.winReward}
+          latestBlock={latestBlock}
           onPlayed={refresh}
         />
 

@@ -2,7 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { BaseError, type Address } from 'viem';
 import { describe, expect, it, vi } from 'vitest';
 import type { PlayerData } from '../blockchain/contractFunctions';
-import { getPlayerData } from '../blockchain/contractFunctions';
+import { getLatestBlockNumber, getPlayerData } from '../blockchain/contractFunctions';
 import { createQueryWrapper } from '../test/queryWrapper';
 import { useTransaction } from './useTransaction';
 import { usePlayerData } from './usePlayerData';
@@ -10,6 +10,7 @@ import { playerData } from '../test/fixtures';
 
 vi.mock('../blockchain/contractFunctions', () => ({
   getPlayerData: vi.fn(),
+  getLatestBlockNumber: vi.fn(),
 }));
 
 const ALICE: Address = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
@@ -278,5 +279,129 @@ describe('usePlayerData', () => {
       refreshFailed: true,
     });
     expect(result.current.tx.pending).toBe(false);
+  });
+
+  // The reveal window countdown (#18) needs the chain's block number, but
+  // only while a commit is waiting to be revealed.
+  describe('latest block', () => {
+    const committed = () =>
+      playerData({
+        commitHash: `0x${'cc'.repeat(32)}`,
+        commitBlock: 40n,
+        revealDeadlineBlock: 296n,
+      });
+
+    it('is not read without a pending commit', async () => {
+      vi.mocked(getPlayerData).mockResolvedValue(player(10n));
+      const { wrapper } = createQueryWrapper();
+      const { result } = renderHook(() => usePlayerData(ALICE), { wrapper });
+      await waitFor(() => expect(result.current.player?.score).toBe(10n));
+
+      await act(() => result.current.refresh());
+      expect(getLatestBlockNumber).not.toHaveBeenCalled();
+      expect(result.current.latestBlock).toBeUndefined();
+    });
+
+    it('is read while a commit is pending', async () => {
+      vi.mocked(getPlayerData).mockResolvedValue(committed());
+      vi.mocked(getLatestBlockNumber).mockResolvedValue(42n);
+      const { wrapper } = createQueryWrapper();
+      const { result } = renderHook(() => usePlayerData(ALICE), { wrapper });
+
+      await waitFor(() => expect(result.current.latestBlock).toBe(42n));
+    });
+
+    it('is read again on refresh', async () => {
+      vi.mocked(getPlayerData).mockResolvedValue(committed());
+      vi.mocked(getLatestBlockNumber).mockResolvedValueOnce(42n).mockResolvedValueOnce(43n);
+      const { wrapper } = createQueryWrapper();
+      const { result } = renderHook(() => usePlayerData(ALICE), { wrapper });
+      await waitFor(() => expect(result.current.latestBlock).toBe(42n));
+
+      await act(() => result.current.refresh());
+      // Not awaited by refresh (see below), so it lands on its own.
+      await waitFor(() => expect(result.current.latestBlock).toBe(43n));
+    });
+
+    // The write's lock is held until refresh resolves: a slow block read
+    // (only a countdown) must not keep the buttons busy.
+    it("doesn't hold refresh while the block number is read", async () => {
+      vi.mocked(getPlayerData).mockResolvedValue(committed());
+      vi.mocked(getLatestBlockNumber)
+        .mockResolvedValueOnce(42n)
+        .mockReturnValueOnce(new Promise<bigint>(() => {}));
+      const { wrapper } = createQueryWrapper();
+      const { result } = renderHook(() => usePlayerData(ALICE), { wrapper });
+      await waitFor(() => expect(result.current.latestBlock).toBe(42n));
+
+      let done = false;
+      await act(async () => {
+        await Promise.race([
+          result.current.refresh().then(() => {
+            done = true;
+          }),
+          new Promise((resolve) => setTimeout(resolve, 200)),
+        ]);
+      });
+      expect(done).toBe(true);
+      expect(getLatestBlockNumber).toHaveBeenCalledTimes(2);
+    });
+
+    it('polls while the commit can still be revealed, and stops once it expired', async () => {
+      vi.mocked(getPlayerData).mockResolvedValue(committed());
+      vi.mocked(getLatestBlockNumber).mockResolvedValue(42n);
+      const { client, wrapper } = createQueryWrapper();
+      const { result, rerender } = renderHook(({ address }) => usePlayerData(address), {
+        wrapper,
+        initialProps: { address: ALICE },
+      });
+      await waitFor(() => expect(result.current.latestBlock).toBe(42n));
+      const interval = () =>
+        client.getQueryCache().find({ queryKey: ['blockNumber'] })?.observers[0]?.options
+          .refetchInterval;
+      expect(interval()).toBe(12_000);
+
+      vi.mocked(getPlayerData).mockResolvedValue({ ...committed(), commitExpired: true });
+      await act(() => result.current.refresh());
+      rerender({ address: ALICE });
+      expect(interval()).toBe(false);
+    });
+
+    // A stale count would keep ticking down from a block number that is no
+    // longer being updated.
+    it('is unknown again once reading it fails', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.mocked(getPlayerData).mockResolvedValue(committed());
+      // The first read works; every later one (the refresh, any poll) fails.
+      vi.mocked(getLatestBlockNumber)
+        .mockRejectedValue(new BaseError('down'))
+        .mockResolvedValueOnce(42n);
+      const { wrapper } = createQueryWrapper();
+      const { result } = renderHook(() => usePlayerData(ALICE), { wrapper });
+      await waitFor(() => expect(result.current.latestBlock).toBe(42n));
+
+      await act(() => result.current.refresh());
+      await waitFor(() => expect(result.current.latestBlock).toBeUndefined());
+    });
+
+    // A write's refresh must not read as failed because only the block
+    // number (a countdown) couldn't be read.
+    it("doesn't make refresh reject when it can't be read", async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.mocked(getPlayerData).mockResolvedValue(committed());
+      const failure = new BaseError('down');
+      vi.mocked(getLatestBlockNumber).mockResolvedValueOnce(42n).mockRejectedValueOnce(failure);
+      const { wrapper } = createQueryWrapper();
+      const { result } = renderHook(() => usePlayerData(ALICE), { wrapper });
+      await waitFor(() => expect(result.current.latestBlock).toBe(42n));
+
+      await act(async () => {
+        await expect(result.current.refresh()).resolves.toBeUndefined();
+      });
+      expect(getLatestBlockNumber).toHaveBeenCalledTimes(2);
+      await waitFor(() =>
+        expect(console.error).toHaveBeenCalledWith('Chain read failed', ['blockNumber'], failure),
+      );
+    });
   });
 });

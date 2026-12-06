@@ -35,6 +35,32 @@ export const scoreSystemAbi = [
   },
   {
     "type": "function",
+    "name": "REVEAL_WINDOW",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "STREAK_WINDOW",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "TSHIRT_COST",
     "inputs": [],
     "outputs": [
@@ -93,6 +119,48 @@ export const scoreSystemAbi = [
   },
   {
     "type": "function",
+    "name": "commit",
+    "inputs": [
+      {
+        "name": "commitHash",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "commitHashOf",
+    "inputs": [
+      {
+        "name": "guess",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "salt",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "player",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "stateMutability": "pure"
+  },
+  {
+    "type": "function",
     "name": "getPlayerData",
     "inputs": [
       {
@@ -129,6 +197,41 @@ export const scoreSystemAbi = [
           },
           {
             "name": "nextPlayAt",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "commitHash",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "commitBlock",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "revealDeadlineBlock",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "commitExpired",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "currentStreak",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "bestStreak",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "streakDeadline",
             "type": "uint256",
             "internalType": "uint256"
           }
@@ -184,19 +287,6 @@ export const scoreSystemAbi = [
   },
   {
     "type": "function",
-    "name": "playGame",
-    "inputs": [
-      {
-        "name": "guess",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
     "name": "register",
     "inputs": [],
     "outputs": [],
@@ -208,6 +298,24 @@ export const scoreSystemAbi = [
     "inputs": [],
     "outputs": [],
     "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "reveal",
+    "inputs": [
+      {
+        "name": "guess",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "salt",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
   },
   {
     "type": "function",
@@ -239,6 +347,50 @@ export const scoreSystemAbi = [
     ],
     "outputs": [],
     "stateMutability": "nonpayable"
+  },
+  {
+    "type": "event",
+    "name": "CommitForfeited",
+    "inputs": [
+      {
+        "name": "player",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "commitBlock",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "Committed",
+    "inputs": [
+      {
+        "name": "player",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "commitHash",
+        "type": "bytes32",
+        "indexed": false,
+        "internalType": "bytes32"
+      },
+      {
+        "name": "commitBlock",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
   },
   {
     "type": "event",
@@ -368,6 +520,31 @@ export const scoreSystemAbi = [
   },
   {
     "type": "event",
+    "name": "StreakUpdated",
+    "inputs": [
+      {
+        "name": "player",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "currentStreak",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "bestStreak",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "TshirtWon",
     "inputs": [
       {
@@ -382,6 +559,16 @@ export const scoreSystemAbi = [
   {
     "type": "error",
     "name": "AlreadyRegistered",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "BlockhashUnavailable",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "CommitMismatch",
     "inputs": []
   },
   {
@@ -440,6 +627,11 @@ export const scoreSystemAbi = [
   },
   {
     "type": "error",
+    "name": "NoPendingCommit",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "NotRegistered",
     "inputs": []
   },
@@ -483,6 +675,28 @@ export const scoreSystemAbi = [
   },
   {
     "type": "error",
+    "name": "RevealTooEarly",
+    "inputs": [
+      {
+        "name": "firstRevealBlock",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "RevealWindowClosed",
+    "inputs": [
+      {
+        "name": "lastRevealBlock",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "SelfTransfer",
     "inputs": []
   },
@@ -494,6 +708,11 @@ export const scoreSystemAbi = [
   {
     "type": "error",
     "name": "ZeroAmount",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "ZeroCommit",
     "inputs": []
   }
 ] as const;

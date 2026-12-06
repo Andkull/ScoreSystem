@@ -39,7 +39,9 @@ vi.mock('../../hooks/usePlayerData', () => ({ usePlayerData: vi.fn() }));
 // The cards have their own tests; here they are stand-ins so the gate and the
 // layout around it can be checked.
 vi.mock('../game/GameComponent', () => ({
-  GameComponent: () => <div data-testid='game-card' />,
+  GameComponent: ({ latestBlock }: { latestBlock?: bigint }) => (
+    <div data-testid='game-card' data-latest-block={latestBlock?.toString()} />
+  ),
 }));
 vi.mock('../transfer/TransferComponent', () => ({
   TransferComponent: () => <div data-testid='transfer-card' />,
@@ -80,6 +82,7 @@ describe('BodyComponent admin gate', () => {
   beforeEach(() => {
     vi.mocked(useGameConfig).mockReturnValue(configState());
     vi.mocked(usePlayerData).mockReturnValue({
+      latestBlock: undefined,
       player: playerData(),
       error: undefined,
       refresh: vi.fn(async () => {}),
@@ -128,6 +131,18 @@ describe('BodyComponent admin gate', () => {
     expect(screen.getByTestId('reward-card')).toBeInTheDocument();
     expect(screen.getByText('Your Profile')).toBeInTheDocument();
   });
+
+  // The reveal window countdown (#18).
+  it("hands the chain's latest block to the game", () => {
+    vi.mocked(usePlayerData).mockReturnValue({
+      latestBlock: 42n,
+      player: playerData(),
+      error: undefined,
+      refresh: vi.fn(async () => {}),
+    });
+    render(<BodyComponent address={PLAYER} />);
+    expect(screen.getByTestId('game-card')).toHaveAttribute('data-latest-block', '42');
+  });
 });
 
 describe('BodyComponent chain status', () => {
@@ -144,6 +159,7 @@ describe('BodyComponent chain status', () => {
       chain: { name: 'Anvil' },
     };
     vi.mocked(usePlayerData).mockReturnValue({
+      latestBlock: undefined,
       player: undefined,
       error: undefined,
       refresh: vi.fn(async () => {}),
@@ -284,6 +300,7 @@ describe('BodyComponent chain status', () => {
     const refresh = vi.fn(async () => {});
     vi.mocked(useGameConfig).mockReturnValue(configState());
     vi.mocked(usePlayerData).mockReturnValue({
+      latestBlock: undefined,
       player: undefined,
       error: 'Something went wrong.',
       refresh,
@@ -300,6 +317,7 @@ describe('BodyComponent chain status', () => {
       configState({ config: undefined, error: UNREACHABLE }),
     );
     vi.mocked(usePlayerData).mockReturnValue({
+      latestBlock: undefined,
       player: undefined,
       error: "Can't reach the chain.",
       refresh: vi.fn(async () => {}),
@@ -313,6 +331,7 @@ describe('BodyComponent registration', () => {
   beforeEach(() => {
     vi.mocked(useGameConfig).mockReturnValue(configState());
     vi.mocked(usePlayerData).mockReturnValue({
+      latestBlock: undefined,
       player: playerData({ score: 0n, registered: false, wonTshirt: false, lastPlayed: 0n }),
       error: undefined,
       refresh: vi.fn(async () => {}),
@@ -347,9 +366,15 @@ describe('BodyComponent registration', () => {
     const registered = playerData({ score: 0n, registered: true, wonTshirt: false, lastPlayed: 0n });
     // The refresh after registering shows the player as registered.
     const refresh = vi.fn(async () => {
-      vi.mocked(usePlayerData).mockReturnValue({ player: registered, error: undefined, refresh });
+      vi.mocked(usePlayerData).mockReturnValue({
+        latestBlock: undefined,
+        player: registered,
+        error: undefined,
+        refresh,
+      });
     });
     vi.mocked(usePlayerData).mockReturnValue({
+      latestBlock: undefined,
       player: { ...registered, registered: false },
       error: undefined,
       refresh,

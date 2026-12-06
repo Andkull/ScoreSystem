@@ -12,6 +12,7 @@ import {
   ResourceUnavailableRpcError,
   TimeoutError,
   UserRejectedRequestError,
+  zeroHash,
 } from 'viem';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { scoreSystemAbi } from './abi';
@@ -91,13 +92,39 @@ describe('getErrorMessage: ScoreSystem custom errors', () => {
     ['RenounceDisabled', [], "Admin rights can't be given up, only handed over."],
     ['NotRegistered', [], 'Register in your profile first.'],
     ['AlreadyRegistered', [], "You're already registered."],
-    ['InvalidGuess', [4n], 'Pick a number between 1 and 3.'],
+    ['InvalidGuess', [4n], "This locked-in guess isn't 1–3, so it can't be revealed and counts as a loss."],
     ['ReceiverNotMember', [MEMBER], "This address isn't a registered member."],
     ['InsufficientPoints', [10n, 20n], 'You need 20 points but have 10.'],
     ['InsufficientPoints', [49n, 50n], 'You need 50 points but have 49.'],
     ['TshirtAlreadyClaimed', [], "You've already claimed your T-shirt."],
     ['ZeroAmount', [], 'Enter a whole number of points greater than 0.'],
     ['SelfTransfer', [], "You can't send points to yourself."],
+    ['ZeroCommit', [], 'Pick your number and lock it in again.'],
+    [
+      'NoPendingCommit',
+      [],
+      "There's no locked-in guess to reveal. It may already be revealed; reload the page to see your result.",
+    ],
+    [
+      'RevealTooEarly',
+      [41n],
+      'Your guess was locked in moments ago. Try revealing again shortly.',
+    ],
+    [
+      'RevealWindowClosed',
+      [296n],
+      "It's too late to reveal this guess, so this play counts as a loss. You can play again once your cooldown ends.",
+    ],
+    [
+      'CommitMismatch',
+      [],
+      "The guess saved in this browser doesn't match the one you locked in, so it can't be revealed here. If you locked it in from another device or browser, reveal it there.",
+    ],
+    [
+      'BlockhashUnavailable',
+      [],
+      "This round can't be resolved, so it counts as a loss. You can play again once your cooldown ends.",
+    ],
   ])('%s(%o) → %s', (name, args, message) => {
     expect(getErrorMessage(revertWithCustom(name, args), NOW_MS)).toBe(message);
   });
@@ -161,7 +188,9 @@ describe('getErrorMessage: ScoreSystem custom errors', () => {
       .map((item) => item.name);
     // Deliberately pinned: adding a contract error should be a conscious
     // change here too, not only a new entry in the message table.
-    expect(names).toHaveLength(13);
+    // 18: #2 added NoPendingCommit, RevealTooEarly, RevealWindowClosed,
+    // CommitMismatch and BlockhashUnavailable; 19: ZeroCommit (#2 review).
+    expect(names).toHaveLength(19);
     for (const name of names) {
       const item = scoreSystemAbi.find(
         (entry) => entry.type === 'error' && entry.name === name,
@@ -453,9 +482,9 @@ describe('getErrorMessage: contract older than the app', () => {
       new ContractFunctionRevertedError({
         abi: scoreSystemAbi,
         data: truncated,
-        functionName: 'playGame',
+        functionName: 'commit',
       }),
-      { abi: scoreSystemAbi, functionName: 'playGame', args: [1n] },
+      { abi: scoreSystemAbi, functionName: 'commit', args: [zeroHash] },
     );
     const message = getErrorMessage(error);
     expect(message).not.toBe(STALE);

@@ -4,6 +4,7 @@ import {
   TransactionReceiptNotFoundError,
   type Address,
   type Hash,
+  type Hex,
   type ReadContractReturnType,
   type ReplacementReturnType,
   type TransactionReceipt,
@@ -12,7 +13,16 @@ import {
 import { publicClient, getWalletClient } from "./viem";
 import { scoreSystemAddress } from "./contract";
 import { scoreSystemAbi } from "./abi";
-import { UserFacingError } from "./errors";
+import { isUserRejection, UserFacingError } from "./errors";
+import {
+  appSecretScope,
+  commitHashOf,
+  forgetCommitSecret,
+  newSalt,
+  pruneOlderThan,
+  saveCommitSecret,
+  type CommitSecret,
+} from "./commitSecrets";
 import {
   ReceiptUnavailableError,
   ResultUnreadableError,
@@ -237,26 +247,96 @@ export async function transferPoints(
   return waitForConfirmation(await wallet.writeContract(request), onSubmitted);
 }
 
-export async function playGame(
+// Gas for a reveal, sent explicitly. Wallets estimate at the latest block,
+// where a reveal sent right after its commit still reverts RevealTooEarly
+// (the reveal needs the block after the commit), so their estimate fails.
+// Measured on Anvil: a first win (the costliest path) used 100,319 gas
+// (estimated 109,919 at the pending block), a loss about 31k.
+export const REVEAL_GAS = 150_000n;
+
+// Gas for a commit, sent explicitly too. On an idle chain the latest block
+// can be older than the cooldown's end, so a wallet estimating there gets
+// CooldownActive although the pending block (where it will mine) is fine.
+// Measured in forge (--isolate --gas-report), a player's first commit is the
+// costliest (three storage slots set from zero): 92,949 gas. A forfeit with a
+// streak reset uses 48,242, a commit after a reveal with a streak reset
+// 80,877. About 40% headroom on the worst case.
+export const COMMIT_GAS = 130_000n;
+
+// Step one of a play: locks in `guess` as a hash with a fresh random salt and
+// returns that hash. The secret is saved in this browser before anything is
+// sent (if it can't be, nothing is sent: the commit could never be revealed).
+// Only a rejected wallet prompt proves nothing went out, so only then is the
+// secret forgotten again. Any other send error (RPC, transport, the wallet's
+// internals) may come after the transaction was broadcast, so the secret is
+// kept: an unused one is pruned by the next confirmed commit. Once mined,
+// secrets of commits it replaced are forgotten.
+//
+// Simulated on the pending block, like the reveal, and sent as its own
+// explicit call with COMMIT_GAS rather than the simulated request (which
+// carries the block tag).
+export async function commitGuess(
   from: Address | undefined,
   guess: bigint,
   onSubmitted?: OnSubmitted,
+): Promise<Hex> {
+  const { wallet, account } = await getSigner(from);
+  const salt = newSalt();
+  const hash = commitHashOf(guess, salt, account);
+  const scope = appSecretScope(account);
+  const call = {
+    ...scoreSystem,
+    functionName: "commit",
+    args: [hash],
+    account,
+    gas: COMMIT_GAS,
+  } as const;
+  await publicClient.simulateContract({ ...call, blockTag: "pending" });
+  saveCommitSecret(scope, hash, { guess, salt });
+  let sent: Hash;
+  try {
+    sent = await wallet.writeContract(call);
+  } catch (err) {
+    if (isUserRejection(err)) forgetCommitSecret(scope, hash);
+    throw err;
+  }
+  await waitForConfirmation(sent, onSubmitted);
+  pruneOlderThan(scope, hash);
+  return hash;
+}
+
+// Step two: reveals the committed guess and returns the game's result. Both
+// the simulation and the send use the pending block and REVEAL_GAS, so a
+// reveal right after its commit works (see REVEAL_GAS). The secret is
+// forgotten once the reveal is mined, even if its result can't be read; a
+// reveal that fails or may not have landed keeps it, to try again.
+export async function revealGuess(
+  from: Address | undefined,
+  secret: CommitSecret,
+  onSubmitted?: OnSubmitted,
 ): Promise<GameResult> {
   const { wallet, account } = await getSigner(from);
-  const { request } = await publicClient.simulateContract({
+  const call = {
     ...scoreSystem,
-    functionName: "playGame",
-    args: [guess],
+    functionName: "reveal",
+    args: [secret.guess, secret.salt],
     account,
-    // Fixed limit: the random result depends on block.timestamp, so gas
-    // estimation can pick the cheaper losing path and a win runs out of gas.
-    gas: 100_000n,
-  });
-  const receipt = await waitForConfirmation(
-    await wallet.writeContract(request),
-    onSubmitted,
+    gas: REVEAL_GAS,
+  } as const;
+  // The block tag is for the simulation only: the send is the explicit call.
+  await publicClient.simulateContract({ ...call, blockTag: "pending" });
+  const receipt = await waitForConfirmation(await wallet.writeContract(call), onSubmitted);
+  forgetCommitSecret(
+    appSecretScope(account),
+    commitHashOf(secret.guess, secret.salt, account),
   );
   return readGameResult(receipt);
+}
+
+// The chain's current block, for the reveal window countdown. Uncached: the
+// client otherwise reuses a block number for a few seconds.
+export async function getLatestBlockNumber(): Promise<bigint> {
+  return publicClient.getBlockNumber({ cacheTime: 0 });
 }
 
 // The game's outcome from its mined receipt (also used by "Check again").
