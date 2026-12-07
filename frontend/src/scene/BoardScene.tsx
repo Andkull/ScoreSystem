@@ -86,10 +86,26 @@ function Board({ tier, face, onLive }: Pick<SceneProps, 'tier' | 'face' | 'onLiv
   const [wall] = useState(() => createWall(tier));
   // A failure while preparing can't be thrown from a promise: it is kept and
   // thrown from the next render, where the error boundary catches it.
-  const [failure, setFailure] = useState<unknown>();
+  // Wrapped: whatever was thrown, even nothing at all, is a failure.
+  const [failure, setFailure] = useState<{ error: unknown }>();
   const pointer = usePointer(tier === 'full');
   const live = useRef(false);
+  const broken = useRef(false);
   const renderer = useThree((state) => state.gl);
+
+  // The scene has failed outside React's render (the frame loop, a shader
+  // report, a promise), where no error boundary sees it. The DOM tiles come
+  // back first, nothing of the scene's is left over them, and the failure
+  // goes to the boundary through the next render.
+  const [fail] = useState(() => (error: unknown) => {
+    broken.current = true;
+    wall.hide();
+    if (live.current) {
+      live.current = false;
+      onLive(false);
+    }
+    setFailure({ error });
+  });
 
   // A shader that doesn't compile draws nothing and throws nothing: three
   // only reports it. Treated as a failure, so the DOM board stays.
@@ -97,11 +113,11 @@ function Board({ tier, face, onLive }: Pick<SceneProps, 'tier' | 'face' | 'onLiv
     const debug = renderer.debug;
     const before = debug.onShaderError;
     // eslint-disable-next-line react-hooks/immutability -- three reports shader errors through this settable hook on its renderer; there is no listener API
-    debug.onShaderError = () => setFailure(new Error('The shader of the 3D board did not compile'));
+    debug.onShaderError = () => fail(new Error('The shader of the 3D board did not compile'));
     return () => {
       debug.onShaderError = before;
     };
-  }, [renderer]);
+  }, [renderer, fail]);
 
   useEffect(() => () => wall.dispose(), [wall]);
 
@@ -127,12 +143,12 @@ function Board({ tier, face, onLive }: Pick<SceneProps, 'tier' | 'face' | 'onLiv
         wall.setAtlas(atlas, brand);
       },
     ).catch((error: unknown) => {
-      if (!cancelled) setFailure(error);
+      if (!cancelled) fail(error);
     });
     return () => {
       cancelled = true;
     };
-  }, [wall, face, tier]);
+  }, [wall, face, tier, fail]);
 
   // The DOM tiles come back the moment this stops drawing.
   useEffect(
@@ -143,20 +159,15 @@ function Board({ tier, face, onLive }: Pick<SceneProps, 'tier' | 'face' | 'onLiv
     [onLive],
   );
 
-  // A throw in the frame loop is outside React's render, so no error
-  // boundary sees it: without this the canvas would freeze with the DOM
-  // tiles still hidden under it. The tiles come back first, then the failure
-  // goes to the boundary through the next render.
-  const broken = useRef(false);
   useFrame((_state, delta) => {
     const element = face.current;
     if (!element || broken.current) return;
-    let drawn = false;
+    let drawn: boolean;
     try {
       drawn = wall.frame(element, performance.now(), Math.min(50, delta * 1000), pointer.current);
     } catch (error) {
-      broken.current = true;
-      setFailure(error);
+      fail(error);
+      return;
     }
     if (drawn !== live.current) {
       live.current = drawn;
@@ -164,7 +175,7 @@ function Board({ tier, face, onLive }: Pick<SceneProps, 'tier' | 'face' | 'onLiv
     }
   });
 
-  if (failure) throw failure;
+  if (failure) throw failure.error;
   return <primitive object={wall.object} />;
 }
 

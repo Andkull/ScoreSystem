@@ -240,6 +240,9 @@ export type Wall = {
   // One frame: reads the face's tiles and moves everything. True once the
   // board is drawn in full, so the DOM tiles can step aside.
   frame: (face: HTMLElement, now: number, dt: number, pointer: Pointer | undefined) => boolean;
+  // Takes the board off the screen at once: after a failure nothing
+  // half-drawn is left over the DOM tiles.
+  hide: () => void;
   dispose: () => void;
 };
 
@@ -304,6 +307,8 @@ export function createWall(tier: SceneTier): Wall {
   let texture: CanvasTexture | undefined;
   let brand: Rgb = [1, 1, 1];
   const chipSize = new Vector2();
+  // Frames the board was drawn in, in a row.
+  let drawn = 0;
   let frames = 0;
   let live = false;
   let payoff: string | undefined;
@@ -315,14 +320,21 @@ export function createWall(tier: SceneTier): Wall {
 
   const colourOf = (value: string) => {
     if (!colours.has(value)) {
-      const colour = parseCssColor(value);
-      colours.set(value, colour);
-      // Once per value: a token written in a form this can't read (oklch,
-      // color-mix) would otherwise just leave the DOM board showing, with
-      // nothing to say why.
-      if (!colour) console.warn(`3D scene can't read the colour "${value}", the DOM board stays.`);
+      // A colour in transition is a new string every frame: the cache is
+      // only worth keeping small.
+      if (colours.size > 256) colours.clear();
+      colours.set(value, parseCssColor(value));
     }
     return colours.get(value);
+  };
+
+  // Why the scene is leaving the board to the DOM, said once per reason: the
+  // page shows nothing wrong, and it would otherwise be said every frame.
+  const said = new Set<string>();
+  const cannotDraw = (reason: string, detail: string) => {
+    if (said.has(reason)) return;
+    said.add(reason);
+    console.warn(`3D scene can't draw the board (${detail}), the DOM board stays.`);
   };
 
   // One quad of a tile: hinged at the tile's middle, lying at `angle`.
@@ -378,6 +390,8 @@ export function createWall(tier: SceneTier): Wall {
       // Not laid out: not on the DOM board either.
       if (rect.width === 0 || rect.height === 0) continue;
       if (!key || order >= MAX_TILES) {
+        if (!key) cannotDraw('key', 'a tile has no data-tile name');
+        else cannotDraw('count', `more than ${MAX_TILES} tiles`);
         complete = false;
         continue;
       }
@@ -387,7 +401,12 @@ export function createWall(tier: SceneTier): Wall {
       const bg = colourOf(style.backgroundColor);
       const fg = colourOf(style.color);
       const font = Number.parseFloat(style.fontSize);
-      if (!bg || !fg || !(font > 0)) complete = false;
+      if (!bg || !fg || !(font > 0)) {
+        if (!bg) cannotDraw('colour', `tile ${key} has the background "${style.backgroundColor}"`);
+        else if (!fg) cannotDraw('colour', `tile ${key} has the colour "${style.color}"`);
+        else cannotDraw('font', `tile ${key} has the font size "${style.fontSize}"`);
+        complete = false;
+      }
 
       let tile = tiles.get(key);
       if (!tile) {
@@ -484,6 +503,7 @@ export function createWall(tier: SceneTier): Wall {
       // and it wakes again when it comes back.
       object.visible = false;
       live = false;
+      drawn = 0;
       return false;
     }
 
@@ -589,8 +609,9 @@ export function createWall(tier: SceneTier): Wall {
     object.rotation.y += (leanY - object.rotation.y) * settle;
 
     object.visible = true;
-    // Drawn once before the DOM tiles step aside.
-    return frames > 2;
+    // Drawn, with its shader compiled, before the DOM tiles step aside.
+    drawn += 1;
+    return drawn > 2;
   }
 
   return {
@@ -603,6 +624,11 @@ export function createWall(tier: SceneTier): Wall {
       brand = brandColour;
     },
     frame,
+    hide() {
+      object.visible = false;
+      live = false;
+      drawn = 0;
+    },
     dispose() {
       texture?.dispose();
       geometry.dispose();
