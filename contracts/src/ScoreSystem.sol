@@ -13,8 +13,8 @@ import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 /// salt can't target one (see `reveal` and README Limitations). Assumed chain: local Anvil. Streaks (#37)
 /// count won games and reset after a long gap between plays.
 contract ScoreSystem is Ownable2Step {
-    /// @dev Storage layout. Field order is free to change before #7 packs it (e.g. lastPlayed and
-    /// commitBlock as uint64, the streaks as uint32); `PlayerView` keeps the read API stable.
+    /// @dev Storage layout. Unpacked by design: packing it (#7) was dropped for v2 as a breaking change
+    /// with little gain for a demo. `PlayerView` keeps the read API stable either way.
     struct Player {
         uint256 score;
         bool registered;
