@@ -37,6 +37,11 @@ function renderReward() {
 
 const buyButton = () => screen.getByRole('button', { name: /^claim/i });
 
+// The pixel T-shirt: decoration (aria-hidden), so found by its own markers.
+const plate = () => document.querySelector('[data-prize]') as HTMLElement;
+const litTiles = () => plate().querySelectorAll('.prizeTile.on').length;
+const SHIRT_TILES = 42;
+
 describe('RewardComponent transaction lifecycle', () => {
   it('goes awaiting wallet → pending with hash → confirmed', async () => {
     const write = controlledWrite<TransactionReceipt>();
@@ -51,6 +56,9 @@ describe('RewardComponent transaction lifecycle', () => {
     write.submit();
     expect(screen.getByRole('status')).toHaveTextContent(WAITING);
     expect(screen.getByText(TX_HASH)).toBeInTheDocument();
+    // Sent is not claimed: the shirt doesn't turn until the chain says so.
+    expect(plate()).toHaveAttribute('data-prize', 'unlocked');
+    expect(plate()).not.toHaveClass('reveal');
 
     write.resolve({} as TransactionReceipt);
     expect(
@@ -59,6 +67,8 @@ describe('RewardComponent transaction lifecycle', () => {
     expect(screen.getByRole('status')).toHaveTextContent('T-shirt claimed! 50 points spent.');
     expect(buyTshirt).toHaveBeenCalledExactlyOnceWith(ADDRESS, expect.any(Function));
     expect(onPurchased).toHaveBeenCalledOnce();
+    expect(plate()).toHaveAttribute('data-prize', 'claimed');
+    expect(plate()).toHaveClass('reveal');
   });
 
   it('moves focus to the outcome once the T-shirt is owned', async () => {
@@ -95,6 +105,8 @@ describe('RewardComponent transaction lifecycle', () => {
     expect(screen.getByRole('status')).toHaveTextContent(REJECTED);
     expect(buyButton()).toBeEnabled();
     expect(buyButton()).toHaveTextContent('Claim T-shirt');
+    expect(plate()).toHaveAttribute('data-prize', 'unlocked');
+    expect(plate()).not.toHaveClass('reveal');
   });
 });
 
@@ -114,17 +126,26 @@ describe('RewardComponent button', () => {
     expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '60');
     expect(screen.getByText('20 to go')).toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    // The shirt fills in step with the points: 60% of its tiles.
+    expect(plate()).toHaveAttribute('data-prize', 'locked');
+    expect(litTiles()).toBe(25);
   });
 
   it('offers the T-shirt once the points are there', () => {
     render_({ score: 50n });
     expect(buyButton()).toBeEnabled();
     expect(buyButton()).toHaveClass('primaryButton');
+    expect(screen.getByRole('heading', { name: 'T-shirt unlocked' })).toBeInTheDocument();
+    expect(plate()).toHaveAttribute('data-prize', 'unlocked');
+    expect(litTiles()).toBe(SHIRT_TILES);
   });
 
   it('says the T-shirt is claimed, with no button, once it is owned', () => {
     render_({ score: 5n, wonTshirt: true });
     expect(screen.getByRole('heading', { name: 'T-shirt claimed' })).toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    // A calm trophy: the claim's reveal belongs to the claim, not to a visit.
+    expect(plate()).toHaveAttribute('data-prize', 'claimed');
+    expect(plate()).not.toHaveClass('reveal');
   });
 });

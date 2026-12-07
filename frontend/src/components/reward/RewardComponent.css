@@ -11,6 +11,77 @@
     border-color: var(--color-success);
 }
 
+/* ---------- The prize (#41) ----------
+   A T-shirt of small flap tiles on a dark plate: the board's own material,
+   in the card. Grey tiles are the shirt still to earn; they light from the
+   bottom up as the points come in, all of them once it can be claimed, and
+   turn orange when it has been. */
+.prizePlate {
+    display: grid;
+    justify-items: center;
+    gap: var(--space-4);
+    margin-top: var(--space-5);
+    padding: var(--space-5);
+    border-radius: var(--radius-md);
+    background: var(--color-board);
+}
+
+.prizeShirt {
+    display: grid;
+    grid-template-columns: repeat(9, var(--space-4));
+    grid-auto-rows: var(--space-4);
+    gap: var(--line-thick);
+}
+
+.prizeTile {
+    border-radius: var(--radius-sm);
+    background: var(--color-board-tile);
+    transition: background-color var(--duration-normal) var(--ease-out);
+}
+
+.prizePlate.locked .prizeTile.on {
+    background: var(--color-on-board-muted);
+}
+
+.prizePlate.unlocked .prizeTile.on {
+    background: var(--color-on-board);
+}
+
+.prizePlate.claimed .prizeTile.on {
+    background: var(--color-brand);
+}
+
+/* The reveal, once the claim is confirmed: each tile turns over from the
+   unlocked shirt's white to orange, one after another from the collar down.
+   It ends on the claimed look, so a claimed shirt met later is the same
+   picture, still. Reduced motion (reduced-motion.css) cuts the turn and the
+   wait: the shirt is simply orange. */
+.prizePlate.reveal .prizeTile.on {
+    animation: prizeTurn var(--duration-flip) var(--ease-in-out) both;
+    animation-delay: calc(var(--flap-index) * var(--duration-stagger) / 2);
+}
+
+@keyframes prizeTurn {
+    0% {
+        background: var(--color-on-board);
+        transform: perspective(var(--depth-flap)) rotateX(0deg);
+    }
+
+    49% {
+        background: var(--color-on-board);
+    }
+
+    50% {
+        background: var(--color-brand);
+        transform: perspective(var(--depth-flap)) rotateX(90deg);
+    }
+
+    100% {
+        background: var(--color-brand);
+        transform: perspective(var(--depth-flap)) rotateX(0deg);
+    }
+}
+
 .rewardProgress {
     margin-top: var(--space-5);
 }
