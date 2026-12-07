@@ -30,11 +30,16 @@ export const SceneMount = memo(function SceneMount({ face, onLive }: SceneMountP
   const handleContextLost = useCallback(() => {
     sceneFailure.mark();
     // The page shows nothing wrong, so say it for whoever is debugging.
-    console.warn('3D scene lost its WebGL context, showing the still instead.');
+    console.warn('3D scene lost its WebGL context, showing the still instead until the page is reloaded.');
     setGone(true);
   }, []);
 
-  const handleFailed = useCallback(() => sceneFailure.mark(), []);
+  // Off in this mount too: the boundary that caught it goes when the tier
+  // turns still, and a new one would be handed the scene again.
+  const handleFailed = useCallback(() => {
+    sceneFailure.mark();
+    setGone(true);
+  }, []);
 
   // The tier to draw, or null for none. With null, <Scene> is never
   // rendered, so its chunk is never requested.

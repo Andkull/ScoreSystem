@@ -348,7 +348,7 @@ export function GameComponent({
           <IdleTiles
             lit={stillGuess}
             drawn={result?.correctNumber}
-            payoff={payoff}
+            playing={payoff !== undefined}
           />
         )
       }

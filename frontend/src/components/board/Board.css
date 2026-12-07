@@ -239,6 +239,8 @@
         transparent var(--line-thick),
         transparent var(--space-2)
     );
+    /* Fainter than the numeral under them, which stays whole. */
+    opacity: 0.4;
     pointer-events: none;
 }
 

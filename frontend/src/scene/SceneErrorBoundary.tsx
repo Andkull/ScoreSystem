@@ -23,7 +23,7 @@ export class SceneErrorBoundary extends Component<Props, State> {
     // Said once, for whoever is debugging: the page itself shows nothing
     // wrong. The error object keeps its stack, which tells a failed download
     // from a throw while drawing.
-    console.error('3D scene unavailable, showing the still instead.', error, info.componentStack);
+    console.error('3D scene unavailable, showing the still instead until the page is reloaded.', error, info.componentStack);
     this.props.onFailed?.();
   }
 

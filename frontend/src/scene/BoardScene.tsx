@@ -10,8 +10,10 @@ import { createWall, type Pointer } from './wall';
 // this is the canvas, the camera, the listeners and the hand-over with the
 // DOM board.
 
-// The lens: long, so the board leans without its far edge shrinking much.
-const FIELD_OF_VIEW = 30;
+// The lens, across the face's longer side: very long, so a leaf coming
+// forward at the far end of a wide board stays over its own tile instead of
+// being thrown sideways across its neighbours.
+const FIELD_OF_VIEW = 12;
 // A glyph cell's side in the atlas, in canvas pixels.
 const ATLAS_CELL = { lite: 128, full: 256 } as const;
 
@@ -34,18 +36,21 @@ function ContextLossWatcher({ onContextLost }: Pick<SceneProps, 'onContextLost'>
 // board's face, so the scene can use the DOM's own rectangles.
 function PixelCamera() {
   const camera = useThree((state) => state.camera) as PerspectiveCamera;
+  const width = useThree((state) => state.size.width);
   const height = useThree((state) => state.size.height);
 
   useLayoutEffect(() => {
     if (height === 0) return;
-    const distance = height / 2 / Math.tan((FIELD_OF_VIEW * Math.PI) / 360);
+    const distance = Math.max(width, height) / 2 / Math.tan((FIELD_OF_VIEW * Math.PI) / 360);
+    // three's angle is the vertical one: whatever shows the face's height
+    // from that far.
     // eslint-disable-next-line react-hooks/immutability -- three's camera is a mutable object by design; react-three-fiber hands out the same instance
-    camera.fov = FIELD_OF_VIEW;
+    camera.fov = (Math.atan(height / 2 / distance) * 360) / Math.PI;
     camera.near = distance / 10;
     camera.far = distance * 4;
     camera.position.set(0, 0, distance);
     camera.updateProjectionMatrix();
-  }, [camera, height]);
+  }, [camera, width, height]);
 
   return null;
 }
@@ -104,17 +109,22 @@ function Board({ tier, face, onLive }: Pick<SceneProps, 'tier' | 'face' | 'onLiv
   useEffect(() => {
     const element = face.current;
     const tile = element?.querySelector('[data-tile]');
-    if (!element || !tile) return;
+    if (!element || !tile) {
+      // The board always renders its flaps, so this is a mistake in the
+      // markup. Nothing would ever be drawn: said, not left as an empty
+      // canvas nobody can explain.
+      console.warn('3D scene found no tiles on the board to draw, the DOM board stays.');
+      return;
+    }
     const style = getComputedStyle(tile);
     const tokens = getComputedStyle(element);
     const brand = parseCssColor(tokens.getPropertyValue('--color-brand'));
-    const onBrand = parseCssColor(tokens.getPropertyValue('--color-on-brand'));
     let cancelled = false;
     drawGlyphAtlas({ family: style.fontFamily, weight: style.fontWeight }, ATLAS_CELL[tier]).then(
       (atlas) => {
         if (cancelled) return;
-        if (!brand || !onBrand) throw new Error('The brand colour tokens could not be read');
-        wall.setAtlas(atlas, brand, onBrand);
+        if (!brand) throw new Error('The brand colour token could not be read');
+        wall.setAtlas(atlas, brand);
       },
     ).catch((error: unknown) => {
       if (!cancelled) setFailure(error);
@@ -133,10 +143,21 @@ function Board({ tier, face, onLive }: Pick<SceneProps, 'tier' | 'face' | 'onLiv
     [onLive],
   );
 
+  // A throw in the frame loop is outside React's render, so no error
+  // boundary sees it: without this the canvas would freeze with the DOM
+  // tiles still hidden under it. The tiles come back first, then the failure
+  // goes to the boundary through the next render.
+  const broken = useRef(false);
   useFrame((_state, delta) => {
     const element = face.current;
-    if (!element) return;
-    const drawn = wall.frame(element, performance.now(), Math.min(50, delta * 1000), pointer.current);
+    if (!element || broken.current) return;
+    let drawn = false;
+    try {
+      drawn = wall.frame(element, performance.now(), Math.min(50, delta * 1000), pointer.current);
+    } catch (error) {
+      broken.current = true;
+      setFailure(error);
+    }
     if (drawn !== live.current) {
       live.current = drawn;
       onLive(drawn);

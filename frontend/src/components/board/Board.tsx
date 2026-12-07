@@ -1,7 +1,6 @@
 import { useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { SceneMount } from '../../scene/SceneMount';
 import type { GameMoment } from '../game/gameMoment';
-import type { Outcome } from '../game/usePayoff';
 
 // Five flap cells per word, two words: the headline fits a 320px screen
 // stacked and reads as one line of ten on a wide one.
@@ -150,16 +149,21 @@ type IdleTilesProps = {
   // The number that was drawn, once there is a result. The same as the
   // guess on a win. On a loss the guess's tile goes grey and this one shows
   // instead: a different picture, not the same one in another colour.
+  // Means nothing without a guess.
   drawn?: bigint;
-  // The result's one-off flourish, while it plays (usePayoff).
-  payoff?: Outcome;
+  // The result's one-off flourish is playing (usePayoff). Which one, the
+  // win's or the loss's, is read from the two numbers, so it can't disagree
+  // with them.
+  playing?: boolean;
 };
 
 // The three numbers as a still, when none can be picked (a visitor, a guess
 // already in, the cooldown): what the game is, at a glance, without three
 // dead buttons. Decoration: the words beside it say the same.
-export function IdleTiles({ lit, drawn, payoff }: IdleTilesProps) {
+export function IdleTiles({ lit, drawn, playing = false }: IdleTilesProps) {
   const lost = lit !== undefined && drawn !== undefined && drawn !== lit;
+  const won = lit !== undefined && drawn === lit;
+  const payoff = playing && (won ? 'won' : lost ? 'lost' : undefined);
   return (
     <div className='idleTiles' aria-hidden='true'>
       {TILES.map((number, index) => {

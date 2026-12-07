@@ -44,6 +44,10 @@ export async function drawGlyphAtlas(font: GlyphFont, cell: number): Promise<HTM
   // face's own ascent and descent, centred. The same for every glyph.
   const metrics = context.measureText('H');
   const baseline = (metrics.fontBoundingBoxAscent - metrics.fontBoundingBoxDescent) / 2;
+  // Without the face's metrics every glyph would be drawn nowhere: a blank
+  // atlas, and a board of empty flaps. A failure instead, so the DOM board
+  // stays.
+  if (!Number.isFinite(baseline)) throw new Error('The glyph atlas could not measure the display face');
 
   [...GLYPHS].forEach((char, index) => {
     if (char === ' ') return;

@@ -1,6 +1,8 @@
 import { createRef } from 'react';
 import { act, render, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { REDUCED_MOTION_QUERY } from '../motion/useReducedMotion';
+import { installMatchMedia } from '../test/matchMedia';
 import { SceneMount } from './SceneMount';
 
 // Its own file: React keeps the outcome of a lazy import for the life of the
@@ -52,5 +54,23 @@ describe('SceneMount when the 3D chunk fails to load', () => {
     expect(
       consoleError.mock.calls.filter(([message]) => String(message).includes('3D scene unavailable')),
     ).toHaveLength(reports);
+  });
+
+  it('does not try again in the same mount when the motion setting goes on and off', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const media = installMatchMedia({ [REDUCED_MOTION_QUERY]: false });
+    const reports = () =>
+      consoleError.mock.calls.filter(([message]) => String(message).includes('3D scene unavailable')).length;
+
+    const { slot } = mount();
+    await waitFor(() => expect(reports()).toBe(1));
+
+    // Still and back: a new error boundary would be given the scene again.
+    act(() => media.set(REDUCED_MOTION_QUERY, true));
+    act(() => media.set(REDUCED_MOTION_QUERY, false));
+    await act(async () => {});
+
+    expect(slot).toBeEmptyDOMElement();
+    expect(reports()).toBe(1);
   });
 });

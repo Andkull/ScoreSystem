@@ -21,8 +21,8 @@ export function glyphIndex(char: string): number {
 export const FLIP_MS = 150;
 export const SPIN_FLIP_MS = 95;
 // How long the settling wave takes to cross the whole board.
-export const WAVE_MS = 450;
-const FLASH_MS = 520;
+export const WAVE_MS = 320;
+const FLASH_MS = 280;
 // The leaf's hinge as a spring: how hard it is pulled shut, how fast it
 // loses its swing, and the push a losing landing gives it (radians, s).
 const HINGE_PULL = 90;

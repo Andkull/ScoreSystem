@@ -18,6 +18,8 @@ describe('parseCssColor', () => {
   it('gives nothing for what it does not know', () => {
     expect(parseCssColor('')).toBeUndefined();
     expect(parseCssColor('transparent')).toBeUndefined();
+    // How the browser reports `transparent`: no colour, not black.
+    expect(parseCssColor('rgba(0, 0, 0, 0)')).toBeUndefined();
     expect(parseCssColor('color(srgb 1 0 0)')).toBeUndefined();
   });
 });

@@ -54,13 +54,20 @@ const INSTANCES = MAX_TILES * 3 + MAX_CHIPS;
 const ROW_STAGGER_MS = 26;
 // A turning unit spins at least this long before the settling wave reaches
 // it, however fast the result came.
-const WAVE_LEAD_MS = 140;
+const WAVE_LEAD_MS = 100;
 // The board coming alive: a push on every leaf, left to right.
 const WAKE_STAGGER_MS = 45;
 const WAKE_PUSH = 2.4;
-// Blank flaps ticking over while nothing else moves.
+// It starts after the DOM tiles have stepped aside (a few frames), so no
+// leaf is seen lifting behind a tile that is still there.
+const WAKE_AFTER_MS = 120;
+// Blank flaps ticking over while nothing else moves: the leaf lifts and
+// drops. It never shows a letter, which would read as part of the headline.
 const TICK_EVERY_MS = [1400, 4000] as const;
-const TICK_FOR_MS = 260;
+const TICK_PUSH = 3;
+// How far the win washes a flap towards the brand colour. Its letter keeps
+// its own colour, so the words stay readable all the way through.
+const WASH = 0.5;
 // The pointer ruffles leaves this close to it (px), harder the faster it goes.
 const RUFFLE_RADIUS = 110;
 const RUFFLE_PUSH = 0.9;
@@ -71,8 +78,10 @@ const LEAN_SCROLL = 0.1;
 // The shutter's slats, as Board.css draws them: a line every --space-2.
 const SLAT_EVERY_PX = 8;
 const SLAT_LINE_PX = 2;
-// The win's chips (px, px/s, ms).
-const CHIP_SIZE = new Vector2(13, 17);
+const SLAT_STRENGTH = 0.4;
+// The win's chips: their size in parts of the played tile's width, as the DOM
+// board sizes its own (px/s, ms).
+const CHIP_SIZE = new Vector2(0.11, 0.14);
 const CHIP_SPEED = [260, 620] as const;
 const CHIP_GRAVITY = 1500;
 const CHIP_LIFE_MS = 850;
@@ -111,16 +120,15 @@ const VERTEX = /* glsl */ `
 
 // aLook: shade of the front, shade of the back, corner radius, 1 for a
 //        tile's half (0 for a chip, which is a plain card)
-// aFx:   shutter (0 to 1, from the top), focus ring (0 or 1), flash (0 to
-//        1), opacity
+// aFx:   shutter (0 to 1, from the top), ring (0 none, 1 the focus ring,
+//        2 the ring on the tile's edge), wash (0 to 1), opacity
 // aType: font size, unused
 const FRAGMENT = /* glsl */ `
   uniform sampler2D uAtlas;
   uniform vec2 uGrid;
   uniform float uCellEm;
   uniform vec3 uBrand;
-  uniform vec3 uOnBrand;
-  uniform vec2 uSlat;
+  uniform vec3 uSlat;
   varying vec2 vUv;
   varying vec2 vSize;
   varying vec2 vGlyph;
@@ -148,7 +156,7 @@ const FRAGMENT = /* glsl */ `
     if (alpha < 0.01) discard;
 
     vec3 bg = mix(vBg, uBrand, vFx.z);
-    vec3 fg = mix(vFg, uOnBrand, vFx.z);
+    vec3 fg = vFg;
 
     float glyph = front ? vGlyph.x : vGlyph.y;
     float ink = 0.0;
@@ -163,14 +171,17 @@ const FRAGMENT = /* glsl */ `
         ink = texture2D(uAtlas, vec2((column + g.x) / uGrid.x, (uGrid.y - row - 1.0 + g.y) / uGrid.y)).a;
       }
     }
-    vec3 colour = mix(bg, fg, ink);
-
-    // The shutter's slats, coming down from the top edge.
+    // The shutter's slats, coming down from the top edge: fainter than the
+    // numeral, which stays whole on top of them.
     float fromTop = vSize.y * 0.5 - p.y;
-    if (fromTop < vFx.x * vSize.y && mod(fromTop, uSlat.x) < uSlat.y) colour = fg;
+    float slat = fromTop < vFx.x * vSize.y && mod(fromTop, uSlat.x) < uSlat.y ? uSlat.z : 0.0;
+    vec3 colour = mix(bg, fg, max(ink, slat));
 
-    // The focus ring, inside the tile where the stylesheet puts it.
-    if (vFx.y > 0.5 && edge < -2.0 && edge > -4.0) colour = vRing;
+    // A ring: on the tile's edge (the drawn number), or inside it where the
+    // stylesheet puts the focus ring.
+    if (vFx.y > 1.5) {
+      if (edge > -2.0) colour = vRing;
+    } else if (vFx.y > 0.5 && edge < -2.0 && edge > -4.0) colour = vRing;
 
     colour *= front ? vLook.x : vLook.y;
     gl_FragColor = vec4(colour, alpha * vFx.w);
@@ -195,7 +206,8 @@ type Tile = {
   bg: Rgb;
   fg: Rgb;
   ring: Rgb;
-  focused: boolean;
+  // 0 none, 1 the focus ring, 2 the ring on the edge (the shader's aFx.y).
+  ringed: number;
   shutter: number;
   shutterTarget: number;
   wakeAt: number;
@@ -224,7 +236,7 @@ export type Wall = {
   object: Group;
   // The glyph atlas and the two brand colours arrive once the page's display
   // face has loaded; nothing is drawn before.
-  setAtlas: (atlas: HTMLCanvasElement, brand: Rgb, onBrand: Rgb) => void;
+  setAtlas: (atlas: HTMLCanvasElement, brand: Rgb) => void;
   // One frame: reads the face's tiles and moves everything. True once the
   // board is drawn in full, so the DOM tiles can step aside.
   frame: (face: HTMLElement, now: number, dt: number, pointer: Pointer | undefined) => boolean;
@@ -269,8 +281,7 @@ export function createWall(tier: SceneTier): Wall {
       uGrid: { value: new Vector2(ATLAS_COLUMNS, ATLAS_ROWS) },
       uCellEm: { value: CELL_EM },
       uBrand: { value: new Vector3(1, 1, 1) },
-      uOnBrand: { value: new Vector3() },
-      uSlat: { value: new Vector2(SLAT_EVERY_PX, SLAT_LINE_PX) },
+      uSlat: { value: new Vector3(SLAT_EVERY_PX, SLAT_LINE_PX, SLAT_STRENGTH) },
     },
     side: DoubleSide,
     transparent: true,
@@ -292,6 +303,7 @@ export function createWall(tier: SceneTier): Wall {
   const colours = new Map<string, Rgb | undefined>();
   let texture: CanvasTexture | undefined;
   let brand: Rgb = [1, 1, 1];
+  const chipSize = new Vector2();
   let frames = 0;
   let live = false;
   let payoff: string | undefined;
@@ -302,7 +314,14 @@ export function createWall(tier: SceneTier): Wall {
   const hidden = new Matrix4().makeScale(0, 0, 0);
 
   const colourOf = (value: string) => {
-    if (!colours.has(value)) colours.set(value, parseCssColor(value));
+    if (!colours.has(value)) {
+      const colour = parseCssColor(value);
+      colours.set(value, colour);
+      // Once per value: a token written in a form this can't read (oklch,
+      // color-mix) would otherwise just leave the DOM board showing, with
+      // nothing to say why.
+      if (!colour) console.warn(`3D scene can't read the colour "${value}", the DOM board stays.`);
+    }
     return colours.get(value);
   };
 
@@ -316,12 +335,14 @@ export function createWall(tier: SceneTier): Wall {
     aFg.setXYZ(slot, tile.fg[0], tile.fg[1], tile.fg[2]);
     aRing.setXYZ(slot, tile.ring[0], tile.ring[1], tile.ring[2]);
     aLook.setXYZW(slot, shadeFront, shadeBack, tile.radius, 1);
-    aFx.setXYZW(slot, tile.shutter, tile.focused ? 1 : 0, tile.unit.flash, 1);
+    // The numbers aren't washed: the played tile stays the only orange one.
+    aFx.setXYZW(slot, tile.shutter, tile.ringed, tile.numbered ? 0 : tile.unit.flash * WASH, 1);
     aType.setXY(slot, tile.font, 0);
   }
 
   function burst(from: Tile, now: number) {
     chips.length = 0;
+    chipSize.copy(CHIP_SIZE).multiplyScalar(from.width);
     for (let index = 0; index < CHIPS[tier]; index += 1) {
       const direction = Math.random() * Math.PI * 2;
       const speed = between(CHIP_SPEED);
@@ -346,16 +367,27 @@ export function createWall(tier: SceneTier): Wall {
     let played: string | undefined;
     let landing: Landing | undefined;
     let order = 0;
+    // False when any tile on the face can't be drawn as the DOM shows it.
+    // The scene then draws nothing and the DOM board stays: a tile must
+    // never be missing from both.
+    let complete = true;
 
     for (const element of face.querySelectorAll<HTMLElement>('[data-tile]')) {
       const key = element.dataset.tile;
       const rect = element.getBoundingClientRect();
-      if (!key || rect.width === 0 || rect.height === 0 || order >= MAX_TILES) continue;
+      // Not laid out: not on the DOM board either.
+      if (rect.width === 0 || rect.height === 0) continue;
+      if (!key || order >= MAX_TILES) {
+        complete = false;
+        continue;
+      }
       const style = getComputedStyle(element);
       const target = (element.textContent ?? '').trim().charAt(0) || ' ';
       const classes = element.classList;
       const bg = colourOf(style.backgroundColor);
       const fg = colourOf(style.color);
+      const font = Number.parseFloat(style.fontSize);
+      if (!bg || !fg || !(font > 0)) complete = false;
 
       let tile = tiles.get(key);
       if (!tile) {
@@ -374,7 +406,7 @@ export function createWall(tier: SceneTier): Wall {
           bg: bg ? [...bg] : [0, 0, 0],
           fg: fg ? [...fg] : [1, 1, 1],
           ring: [1, 1, 1],
-          focused: false,
+          ringed: 0,
           shutter: 0,
           shutterTarget: 0,
           wakeAt: 0,
@@ -388,7 +420,7 @@ export function createWall(tier: SceneTier): Wall {
       tile.y = centreY - (rect.top + rect.height / 2);
       tile.width = rect.width;
       tile.height = rect.height;
-      tile.font = Number.parseFloat(style.fontSize) || 0;
+      tile.font = font > 0 ? font : 0;
       tile.radius = Number.parseFloat(style.borderTopLeftRadius) || 0;
       tile.target = target;
       const inPlay = classes.contains('lit') || classes.contains('missed') || classes.contains('selected');
@@ -397,8 +429,17 @@ export function createWall(tier: SceneTier): Wall {
       tile.turns = !tile.numbered || (element.tagName === 'SPAN' && !inPlay);
       if (bg) ease(tile.bg, bg, k);
       if (fg) ease(tile.fg, fg, k);
-      tile.focused = element.matches(':focus-visible');
-      if (tile.focused) tile.ring = colourOf(style.outlineColor) ?? tile.ring;
+      // The loss rings the number that was drawn (Board.css), in the tile's
+      // own text colour; otherwise the focus ring, where there is focus.
+      if (classes.contains('drawn')) {
+        tile.ringed = 2;
+        tile.ring = fg ?? tile.ring;
+      } else if (element.matches(':focus-visible')) {
+        tile.ringed = 1;
+        tile.ring = colourOf(style.outlineColor) ?? tile.ring;
+      } else {
+        tile.ringed = 0;
+      }
       tile.shutterTarget = (locking && classes.contains('selected')) || (locked && classes.contains('lit')) ? 1 : 0;
 
       // The payoff is whatever tile the DOM board is playing it on.
@@ -430,22 +471,25 @@ export function createWall(tier: SceneTier): Wall {
       payoff = played;
     }
 
-    return { spinning: board?.classList.contains('spinning') ?? false, faceRect };
+    return { spinning: board?.classList.contains('spinning') ?? false, faceRect, complete };
   }
 
   function frame(face: HTMLElement, now: number, dt: number, pointer: Pointer | undefined) {
     if (!texture) return false;
     frames += 1;
     const k = 1 - Math.exp(-dt / 70);
-    const { spinning, faceRect } = read(face, now, k);
-    if (tiles.size === 0) {
+    const { spinning, faceRect, complete } = read(face, now, k);
+    if (tiles.size === 0 || !complete) {
+      // Nothing of the scene's is left on screen while the DOM board shows,
+      // and it wakes again when it comes back.
       object.visible = false;
+      live = false;
       return false;
     }
 
     if (!live) {
       live = true;
-      for (const tile of tiles.values()) tile.wakeAt = now + tile.order * WAKE_STAGGER_MS;
+      for (const tile of tiles.values()) tile.wakeAt = now + WAKE_AFTER_MS + tile.order * WAKE_STAGGER_MS;
       nextTick = now + between(TICK_EVERY_MS);
     }
 
@@ -455,7 +499,7 @@ export function createWall(tier: SceneTier): Wall {
         (tile) => !tile.numbered && tile.target === ' ' && tile.unit.shown === ' ' && !tile.unit.next,
       );
       const pick = blanks[Math.floor(Math.random() * blanks.length)];
-      if (pick) holdFor(pick.unit, now + TICK_FOR_MS, undefined);
+      if (pick) nudge(pick.unit, TICK_PUSH);
       nextTick = now + between(TICK_EVERY_MS);
     }
 
@@ -517,9 +561,9 @@ export function createWall(tier: SceneTier): Wall {
       chip.turn.x += chip.spin.x * seconds;
       chip.turn.y += chip.spin.y * seconds;
       chip.turn.z += chip.spin.z * seconds;
-      matrix.makeRotationFromEuler(chip.turn).scale(scale.set(CHIP_SIZE.x, CHIP_SIZE.y, 1)).setPosition(chip.position);
+      matrix.makeRotationFromEuler(chip.turn).scale(scale.set(chipSize.x, chipSize.y, 1)).setPosition(chip.position);
       mesh.setMatrixAt(slot, matrix);
-      aSize.setXY(slot, CHIP_SIZE.x, CHIP_SIZE.y);
+      aSize.setXY(slot, chipSize.x, chipSize.y);
       aGlyph.setXY(slot, 0, 0);
       aBg.setXYZ(slot, brand[0], brand[1], brand[2]);
       aLook.setXYZW(slot, 1, 0.72, 1.5, 0);
@@ -551,12 +595,11 @@ export function createWall(tier: SceneTier): Wall {
 
   return {
     object,
-    setAtlas(atlas, brandColour, onBrand) {
+    setAtlas(atlas, brandColour) {
       texture?.dispose();
       texture = new CanvasTexture(atlas);
       material.uniforms.uAtlas.value = texture;
       material.uniforms.uBrand.value.set(...brandColour);
-      material.uniforms.uOnBrand.value.set(...onBrand);
       brand = brandColour;
     },
     frame,
