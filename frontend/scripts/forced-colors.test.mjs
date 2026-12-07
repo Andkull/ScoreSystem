@@ -21,9 +21,13 @@ function forcedColoursBlock(source) {
   return '';
 }
 
+// The rule whose selector is exactly `selector`, on its own line.
 function rule(block, selector) {
-  const at = block.indexOf(`${selector} {`);
-  return at < 0 ? '' : block.slice(at, block.indexOf('}', at));
+  const lines = block.split(/\r?\n/);
+  const line = lines.findIndex((text) => text.trim() === `${selector} {`);
+  if (line < 0) return '';
+  const rest = lines.slice(line).join('\n');
+  return rest.slice(0, rest.indexOf('}'));
 }
 
 describe('reward card in forced colours', () => {
@@ -33,9 +37,10 @@ describe('reward card in forced colours', () => {
     for (const selector of ['.prizeTile', '.rewardProgressBar div']) {
       expect(rule(block, selector)).toMatch(/forced-color-adjust:\s*none/);
     }
-    // Lit tiles and the fill are drawn in a system colour, not a token
-    // the browser would have overridden anyway.
-    expect(rule(block, '.prizeTile.on')).toMatch(/background:\s*CanvasText/);
+    // Lit tiles and the fill are drawn in a system colour. The lit-tile
+    // selector must be as specific as .prizePlate.locked .prizeTile.on,
+    // or the token colours win.
+    expect(rule(block, '.prizePlate .prizeTile.on')).toMatch(/background:\s*CanvasText/);
     expect(rule(block, '.prizePlate.claimed .prizeTile.on')).toMatch(/background:\s*Highlight/);
     expect(rule(block, '.rewardProgressBar div')).toMatch(/background:\s*Highlight/);
   });

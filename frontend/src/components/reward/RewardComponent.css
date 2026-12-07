@@ -132,7 +132,8 @@
         background: Canvas;
     }
 
-    .prizeTile.on {
+    /* As specific as the locked and unlocked rules above, and later. */
+    .prizePlate .prizeTile.on {
         border-color: CanvasText;
         background: CanvasText;
     }
