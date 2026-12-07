@@ -10,8 +10,8 @@ An on-chain daily guessing game. Players register, guess a number once per coold
 
 - **Daily game** – guess a number from 1 to 3; a correct guess earns the contract's `WIN_REWARD` (currently 10 points). A live countdown shows when you can play again.
 - **Point transfers** – send points to any registered member, with the address, membership and balance checked as you type.
-- **Rewards** – a progress bar tracks your way to 50 points, then redeem them for a T-shirt (one per player).
-- **Admin panel** – shown only to the contract admin, for awarding members up to 50 points at a time.
+- **Rewards** – a progress bar tracks your way to 50 points, then redeem them for a T-shirt (one per address).
+- **Admin panel** – shown only to the contract admin, for awarding members up to 50 points at a time (repeat grants are allowed).
 - **Readable errors** – the contract reverts with custom errors, which the UI turns into plain messages ("You can play again in 3h 12m", "You need 50 points but have 40"), along with wallet rejections and wrong-network errors.
 
 ## Tech stack
@@ -98,5 +98,6 @@ From the repository root:
 
 - **Randomness is fair against players, not against block producers.** The winning number comes from the hash of the block that holds the commit, which a player can't know when the guess is committed. A producer without the player's salt can't aim for an outcome, but a player who produces their own commit block, or colludes with whoever does (a builder, a sequencer), can choose that hash and win every time. On local Anvil any player with RPC access can do the same with their own salt, using `evm_snapshot`/`evm_revert` and `evm_setNextBlockTimestamp`. The game assumes a local Anvil chain; there is no Sepolia deployment in v2. On some L2s (Arbitrum, for example) `block.number` and `blockhash` don't have L1 semantics, so the reveal window and the draw would need re-checking there. Acceptable for a points game on a local chain; anything of real value would use a verifiable randomness source such as Chainlink VRF, which was left out to keep the local demo free of subscriptions and LINK.
 - **An unrevealed commit is a loss.** A commit has to be revealed within 256 blocks (the reach of `blockhash`), and the salt has to be kept until then. If it isn't revealed, it earns nothing, and the next commit records it as a loss (`CommitForfeited`). Losing the salt therefore costs that day's game, nothing more.
+- **One T-shirt per address, not per person.** Registering is free and open to any address, and points move freely between members, so one person can play from several addresses and pool the points into one. Each address still gets one T-shirt. The owner's grants are capped per call, not in total. Fine for points with no value; a real prize would need identity or allowlisted registration.
 - **Local by default.** The frontend targets Anvil (chain 31337) in dev unless `VITE_CHAIN_ID`, `VITE_RPC_URL` and `VITE_CONTRACT_ADDRESS` say otherwise (see [frontend/README.md](frontend/README.md#pointing-at-a-different-deployment)).
 - **Live updates cover players, not settings.** While a wallet is connected the page watches the contract's events and re-reads any player on screen that an event names, so points sent by someone else appear within a poll (1 s on Anvil, viem's 4 s elsewhere). Events missed while the node was unreachable are caught up by a re-read every 30 s, which also shows an outage as a failed read. Game settings, including who the owner is, are still read once and change on screen only after a reload.

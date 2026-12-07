@@ -28,7 +28,9 @@ contract DeployScoreSystem is Script {
         vm.stopBroadcast();
 
         console.log("ScoreSystem deployed at:", address(game));
-        console.log("Owner:", msg.sender);
+        // The owner is whoever signed the deploy, which can differ from the
+        // script's msg.sender (--account, --sender): ask the contract.
+        console.log("Owner:", game.owner());
 
         string memory path = _deploymentPath();
         _writeDeployment(path, address(game), deployBlock);
