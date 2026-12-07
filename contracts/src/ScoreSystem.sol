@@ -58,6 +58,7 @@ contract ScoreSystem is Ownable2Step {
         uint256 streakDeadline;
     }
 
+    /// @notice Points `buyTshirt` spends on the caller's one T-shirt.
     uint256 public constant TSHIRT_COST = 50;
     /// @notice The most points the owner can grant in one `adminGivePoints` call (one T-shirt's worth).
     /// @dev A guard against typos and against a grant so large that later `+=` overflows; it does not
@@ -77,22 +78,45 @@ contract ScoreSystem is Ownable2Step {
 
     mapping(address => Player) private players;
 
+    /// @notice An address registered as a player.
+    /// @param member The new player.
     event MemberRegistered(address indexed member);
     /// @notice A hidden guess was committed in `commitBlock`; the cooldown starts now.
+    /// @param player The player who committed.
+    /// @param commitHash The committed hash, see `commitHashOf`.
+    /// @param commitBlock The block the commit landed in; its hash seeds the draw.
     event Committed(address indexed player, bytes32 commitHash, uint256 commitBlock);
     /// @notice A committed guess was revealed and resolved.
     /// @dev Only revealed games emit this, so counting `GamePlayed` logs undercounts losses (#18): an
     /// abandoned commit is a loss that shows up only as `CommitForfeited` on the next commit, or never
     /// if the player stops playing.
+    /// @param player The player who revealed.
+    /// @param won Whether the guess matched the drawn number (and WIN_REWARD was added).
+    /// @param guessedNumber The revealed guess, 1, 2 or 3.
+    /// @param correctNumber The drawn number, 1, 2 or 3.
     event GamePlayed(address indexed player, bool won, uint256 guessedNumber, uint256 correctNumber);
     /// @notice The unrevealed commit from `commitBlock` was resolved as a loss by a newer commit
     /// (its reveal window had closed, or the player committed again after the cooldown).
+    /// @param player The player whose commit was forfeited.
+    /// @param commitBlock The block of the forfeited commit.
     event CommitForfeited(address indexed player, uint256 commitBlock);
     /// @notice The player's streak changed: a win revealed by the streak deadline added one, or a gap of
     /// more than STREAK_WINDOW reset it.
+    /// @param player The player whose streak changed.
+    /// @param currentStreak The streak after the change (0 after a reset).
+    /// @param bestStreak The longest streak so far.
     event StreakUpdated(address indexed player, uint256 currentStreak, uint256 bestStreak);
+    /// @notice A player sent points to another player.
+    /// @param from The sender.
+    /// @param to The receiver.
+    /// @param amount Points sent.
     event PointsTransferred(address indexed from, address indexed to, uint256 amount);
+    /// @notice A player spent TSHIRT_COST points on their T-shirt.
+    /// @param member The player who claimed it.
     event TshirtWon(address indexed member);
+    /// @notice The owner granted points to a player.
+    /// @param to The receiving player.
+    /// @param amount Points granted (at most MAX_ADMIN_GRANT).
     event PointsDistributed(address indexed to, uint256 amount);
 
     /// @notice The caller has not registered.
@@ -100,14 +124,18 @@ contract ScoreSystem is Ownable2Step {
     /// @notice The caller is already registered.
     error AlreadyRegistered();
     /// @notice The revealed guess is not 1, 2 or 3 (it matched the commit, so that commit can only expire).
+    /// @param guess The revealed guess.
     error InvalidGuess(uint256 guess);
     /// @notice The caller committed less than COOLDOWN_TIME ago and can commit again at `nextPlayAt` (unix seconds).
+    /// @param nextPlayAt The earliest unix time of the next allowed commit.
     error CooldownActive(uint256 nextPlayAt);
     /// @notice The caller has no commit to reveal.
     error NoPendingCommit();
     /// @notice Reveal is only possible from block `firstRevealBlock` (the block after the commit).
+    /// @param firstRevealBlock The first block in which the reveal works.
     error RevealTooEarly(uint256 firstRevealBlock);
     /// @notice The reveal window closed after block `lastRevealBlock`; the commit counts as a loss.
+    /// @param lastRevealBlock The last block in which the reveal worked.
     error RevealWindowClosed(uint256 lastRevealBlock);
     /// @notice The guess and salt do not hash to the caller's commit.
     error CommitMismatch();
@@ -118,8 +146,11 @@ contract ScoreSystem is Ownable2Step {
     /// @notice The commit hash is zero, the value that means "no commit".
     error ZeroCommit();
     /// @notice The receiving address `to` has not registered.
+    /// @param to The unregistered receiver.
     error ReceiverNotMember(address to);
     /// @notice The caller has `have` points but the action needs `need`.
+    /// @param have The caller's points.
+    /// @param need The points the action needs.
     error InsufficientPoints(uint256 have, uint256 need);
     /// @notice The caller already has a T-shirt.
     error TshirtAlreadyClaimed();
@@ -128,12 +159,16 @@ contract ScoreSystem is Ownable2Step {
     /// @notice The caller tried to transfer points to themselves.
     error SelfTransfer();
     /// @notice The grant `amount` is above the per-call cap `max` (MAX_ADMIN_GRANT).
+    /// @param amount The requested grant.
+    /// @param max The per-call cap, MAX_ADMIN_GRANT.
     error GrantTooLarge(uint256 amount, uint256 max);
     /// @notice Renouncing ownership is disabled: the game must always have an owner.
     error RenounceDisabled();
 
+    /// @notice Deploys the game with the deployer as its owner.
     constructor() Ownable(msg.sender) {}
 
+    /// @dev Reverts with `NotRegistered` unless the caller has registered.
     modifier onlyMember() {
         if (!players[msg.sender].registered) revert NotRegistered();
         _;
