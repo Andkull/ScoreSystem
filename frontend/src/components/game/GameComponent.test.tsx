@@ -175,6 +175,9 @@ const stillTiles = () =>
 const litTiles = () =>
   [...document.querySelectorAll('.idleTiles span.lit')].map((tile) => tile.textContent);
 
+// One tile of the still row, by its number.
+const tile = (n: number) => document.querySelectorAll('.idleTiles span')[n - 1] as HTMLElement;
+
 const numberButton = (n: number) => screen.getByRole('button', { name: String(n) });
 const lockInButton = () => screen.getByRole('button', { name: /lock in guess|locking in/i });
 const revealButton = () => screen.getByRole('button', { name: /reveal guess|revealing/i });
@@ -298,7 +301,23 @@ describe('GameComponent', () => {
       expect(litTiles()).toEqual(['2']);
       tx.resolve(LOSS);
       await screen.findByText('You guessed 2, the number was 3.');
+      // A loss is its own picture: the guess goes grey beside the number
+      // that was drawn, and nothing stays lit.
+      expect(litTiles()).toEqual([]);
+      expect(stillTiles()).toEqual(['', '2', '3']);
+      expect(tile(2)).toHaveClass('missed');
+      expect(tile(3)).toHaveClass('drawn');
+    });
+
+    it('keeps the played tile lit on a win, the other two blank', async () => {
+      const hash = seedSecret(2n);
+      vi.mocked(revealGuess).mockResolvedValue(WIN);
+      const { user } = renderGame({ player: committedPlayer(hash), latestBlock: COMMIT_BLOCK });
+
+      await user.click(revealButton());
+      await screen.findByText('You won! +7 points');
       expect(litTiles()).toEqual(['2']);
+      expect(stillTiles()).toEqual(['', '2', '']);
     });
 
     it('rests on the result during the cooldown: no dead button, focus on the outcome', async () => {
@@ -344,6 +363,115 @@ describe('GameComponent', () => {
       const hash = seedSecret(2n);
       renderGame({ player: committedPlayer(hash, { commitExpired: true }), latestBlock: COMMIT_BLOCK });
       expect(flaps()).toEqual(['TOO', 'LATE']);
+    });
+  });
+
+  describe('the reveal in motion', () => {
+    const board = () => document.querySelector('.board') as HTMLElement;
+    const chips = () => document.querySelectorAll('.idleTiles .chip');
+
+    it('shutters the picked tile while the guess is locked in, and while it waits', async () => {
+      const tx = controlledWrite<Hex>();
+      vi.mocked(commitGuess).mockImplementation(tx.impl);
+      const { user } = renderGame();
+      expect(board()).not.toHaveClass('locking');
+
+      await user.click(numberButton(2));
+      await user.click(lockInButton());
+      expect(board()).toHaveClass('locking');
+      expect(numberButton(2)).toHaveClass('selected');
+    });
+
+    it('rests shuttered on a guess that waits to be revealed', () => {
+      const hash = seedSecret(2n);
+      renderGame({ player: committedPlayer(hash), latestBlock: COMMIT_BLOCK });
+      expect(board()).toHaveClass('locked');
+    });
+
+    it('spins the flaps only while the reveal is on its way', async () => {
+      const hash = seedSecret(2n);
+      const tx = controlledWrite<typeof WIN>();
+      vi.mocked(revealGuess).mockImplementation(tx.impl);
+      const { user } = renderGame({ player: committedPlayer(hash), latestBlock: COMMIT_BLOCK });
+      expect(board()).not.toHaveClass('spinning');
+
+      await user.click(revealButton());
+      expect(board()).toHaveClass('spinning');
+
+      tx.resolve(WIN);
+      await screen.findByText('You won! +7 points');
+      expect(board()).not.toHaveClass('spinning');
+    });
+
+    it('has the result in the live region in the same render as the payoff, not after it', async () => {
+      const hash = seedSecret(2n);
+      const tx = controlledWrite<typeof WIN>();
+      vi.mocked(revealGuess).mockImplementation(tx.impl);
+      const { user } = renderGame({ player: committedPlayer(hash), latestBlock: COMMIT_BLOCK });
+      await user.click(revealButton());
+      // Mounted before the result: what appears in it is announced.
+      const region = txRegion();
+
+      tx.resolve(WIN);
+      await screen.findByText('You won! +7 points');
+
+      // The payoff is still playing, and the words are already there.
+      expect(tile(2)).toHaveClass('stamp');
+      expect(chips().length).toBeGreaterThan(0);
+      expect(txRegion()).toBe(region);
+      expect(region).toHaveTextContent('You won! +7 points');
+      expect(region).toHaveTextContent('You guessed 2, the number was 2.');
+    });
+
+    it('plays a loss as a droop of the played tile, with no burst', async () => {
+      const hash = seedSecret(2n);
+      vi.mocked(revealGuess).mockResolvedValue(LOSS);
+      const { user } = renderGame({ player: committedPlayer(hash), latestBlock: COMMIT_BLOCK });
+
+      await user.click(revealButton());
+      await screen.findByText('You guessed 2, the number was 3.');
+      expect(tile(2)).toHaveClass('missed', 'droop');
+      expect(chips()).toHaveLength(0);
+    });
+
+    it('cuts the payoff short on any key press, and leaves the result standing', async () => {
+      const hash = seedSecret(2n);
+      vi.mocked(revealGuess).mockResolvedValue(WIN);
+      const { user } = renderGame({ player: committedPlayer(hash), latestBlock: COMMIT_BLOCK });
+      await user.click(revealButton());
+      await screen.findByText('You won! +7 points');
+      expect(chips().length).toBeGreaterThan(0);
+
+      await user.keyboard('{Tab}');
+      expect(chips()).toHaveLength(0);
+      expect(tile(2)).not.toHaveClass('stamp');
+      expect(tile(2)).toHaveClass('lit');
+      expect(screen.getByText('You won! +7 points')).toBeInTheDocument();
+    });
+
+    it('does not replay the payoff when the card remounts on a stored result', async () => {
+      const hash = seedSecret(2n);
+      vi.mocked(revealGuess).mockResolvedValue(WIN);
+      const view = renderGame({ player: committedPlayer(hash), latestBlock: COMMIT_BLOCK });
+      await view.user.click(revealButton());
+      await screen.findByText('You won! +7 points');
+
+      view.remount();
+      expect(screen.getByText('You won! +7 points')).toBeInTheDocument();
+      expect(chips()).toHaveLength(0);
+      expect(tile(2)).not.toHaveClass('stamp');
+    });
+
+    it('lights one lamp per streak level, none once the streak has lapsed', () => {
+      const lit = () => document.querySelectorAll('.boardLamps .lamp.lit');
+      const view = renderGame({
+        player: player({ currentStreak: 3n, streakDeadline: NOW_SECONDS + ONE_DAY }),
+      });
+      expect(document.querySelector('.boardLamps')).toHaveAttribute('aria-hidden', 'true');
+      expect(lit()).toHaveLength(3);
+
+      view.rerender({ player: player({ currentStreak: 3n, streakDeadline: NOW_SECONDS - 1n }) });
+      expect(lit()).toHaveLength(0);
     });
   });
 

@@ -12,6 +12,7 @@
 }
 
 .boardFace {
+    position: relative;
     display: grid;
     gap: var(--space-4);
     padding: var(--space-4);
@@ -146,6 +147,210 @@
     color: var(--color-on-brand);
 }
 
+/* The loss: the played tile stays grey, and the number that was drawn shows
+   in its own tile, ringed. A different picture from the win, not the same
+   one in another colour. */
+.idleTiles span.drawn {
+    color: var(--color-on-board);
+    box-shadow: inset 0 0 0 var(--line-thick) var(--color-on-board);
+}
+
+/* ---------- The streak lamps ----------
+   Hung from the face's top edge, out of the layout: one lit per level. */
+.boardLamps {
+    position: absolute;
+    top: 0;
+    left: var(--space-4);
+    display: flex;
+    gap: var(--space-1);
+}
+
+.lamp {
+    width: var(--space-3);
+    height: var(--space-1);
+    border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+    background: var(--color-board-tile);
+    transition: background-color var(--duration-normal) var(--ease-out);
+}
+
+.lamp.lit {
+    background: var(--color-brand);
+}
+
+/* ---------- The board in motion (#26) ----------
+   Only the glyph inside a flap turns: the flap, the heading and the buttons
+   stay put, so focus and layout never move. Every animation ends on the
+   resting look, and reduced-motion.css stops them all. The result's words
+   are in the console the moment the receipt is read; none of this is waited
+   for. */
+
+/* A flap's new letter turns in on its hinge. A new letter is a new element
+   (Board.tsx), so this plays once per change, staggered along the row. */
+.flapGlyph {
+    display: block;
+    backface-visibility: hidden;
+    animation: flapTurn var(--duration-flip) var(--ease-flap) both;
+    animation-delay: calc(var(--flap-index) * var(--duration-stagger));
+}
+
+@keyframes flapTurn {
+    from {
+        transform: perspective(var(--depth-flap)) rotateX(-90deg);
+    }
+
+    to {
+        transform: perspective(var(--depth-flap)) rotateX(0deg);
+    }
+}
+
+/* The suspense: while the reveal is on its way every flap keeps turning,
+   each a little out of step with the next. */
+.board.spinning .flapGlyph {
+    animation: flapSpin var(--duration-spin) linear infinite;
+    animation-delay: calc(var(--flap-index) * var(--duration-stagger) * -3);
+}
+
+@keyframes flapSpin {
+    from {
+        transform: perspective(var(--depth-flap)) rotateX(0deg);
+    }
+
+    to {
+        transform: perspective(var(--depth-flap)) rotateX(-360deg);
+    }
+}
+
+/* The shutter: slats come down over the picked tile as the guess is locked
+   in, stay while it waits, and lift as the reveal is sent. */
+.board.locking .numberButtons button.selected::before,
+.board.locked .idleTiles span.lit::before,
+.board.spinning .idleTiles span.lit::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: repeating-linear-gradient(
+        to bottom,
+        var(--color-on-brand) 0,
+        var(--color-on-brand) var(--line-thick),
+        transparent var(--line-thick),
+        transparent var(--space-2)
+    );
+    pointer-events: none;
+}
+
+.board.locking .numberButtons button.selected::before {
+    animation: shutterClose var(--duration-slow) var(--ease-out) both;
+}
+
+.board.spinning .idleTiles span.lit::before {
+    animation: shutterOpen var(--duration-slow) var(--ease-in-out) both;
+}
+
+@keyframes shutterClose {
+    from {
+        clip-path: inset(0 0 100% 0);
+    }
+
+    to {
+        clip-path: inset(0);
+    }
+}
+
+@keyframes shutterOpen {
+    from {
+        clip-path: inset(0);
+    }
+
+    to {
+        clip-path: inset(0 0 100% 0);
+    }
+}
+
+/* The win: the played tile is stamped down, and chips of it fly off. */
+.idleTiles span.stamp {
+    z-index: 1;
+    animation: tileStamp var(--duration-payoff) var(--ease-flap) both;
+}
+
+@keyframes tileStamp {
+    0% {
+        transform: scale(0.86);
+    }
+
+    45% {
+        transform: scale(1.08);
+    }
+
+    100% {
+        transform: scale(1);
+    }
+}
+
+/* Sized and thrown in steps of the tile row's width; where each one goes is
+   set per chip (Board.tsx). They end invisible, and are gone with the
+   payoff. */
+.chip {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 4cqi;
+    height: 5cqi;
+    border-radius: var(--radius-sm);
+    background: var(--color-brand);
+    pointer-events: none;
+    animation: chipFly var(--duration-payoff) var(--ease-out) both;
+}
+
+@keyframes chipFly {
+    from {
+        opacity: 1;
+        transform: translate(-50%, -50%) scale(0.4);
+    }
+
+    70% {
+        opacity: 1;
+    }
+
+    to {
+        opacity: 0;
+        transform: translate(
+                calc(-50% + var(--chip-x) * 24cqi),
+                calc(-50% + var(--chip-y) * 24cqi)
+            )
+            rotateX(calc(var(--chip-turns) * 1turn)) rotateZ(calc(var(--chip-turns) * 0.5turn));
+    }
+}
+
+/* The loss: the played tile falls slack on its hinge and settles. Down and
+   back, where the win goes out and up. */
+.idleTiles span.droop {
+    transform-origin: 50% 0;
+    animation: tileDroop var(--duration-payoff) var(--ease-in-out) both;
+}
+
+@keyframes tileDroop {
+    0% {
+        transform: perspective(var(--depth-flap)) rotateX(0deg);
+    }
+
+    30% {
+        transform: perspective(var(--depth-flap)) rotateX(-32deg);
+    }
+
+    55% {
+        transform: perspective(var(--depth-flap)) rotateX(-8deg);
+    }
+
+    75% {
+        transform: perspective(var(--depth-flap)) rotateX(-18deg);
+    }
+
+    100% {
+        transform: perspective(var(--depth-flap)) rotateX(0deg);
+    }
+}
+
 .boardConsole {
     padding: var(--space-5) var(--space-4);
     border: var(--line-thin) solid var(--color-line);
@@ -167,6 +372,10 @@
     .boardFace {
         gap: var(--space-5);
         padding: var(--space-6);
+    }
+
+    .boardLamps {
+        left: var(--space-6);
     }
 
     /* Headline and tiles side by side; the tiles stand as tall as both rows
@@ -207,6 +416,10 @@
 @media (min-width: 1280px) {
     .boardFace {
         padding: var(--space-8);
+    }
+
+    .boardLamps {
+        left: var(--space-8);
     }
 
     .boardDisplay {

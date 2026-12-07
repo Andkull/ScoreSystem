@@ -14,10 +14,12 @@ import { writeKey } from '../../blockchain/pendingWrites';
 import { useTransaction } from '../../hooks/useTransaction';
 import { WriteGateContext } from '../../hooks/writeGate';
 import { clockWords, formatCooldown, formatDuration } from '../../utils/format';
+import { shownStreak } from '../../utils/streak';
 import { Board, IdleTiles } from '../board/Board';
 import { useHandoffTarget } from '../onboarding/stepFocus';
 import { TxStatus } from '../ui/TxStatus';
 import { gameMoment, type GameMoment } from './gameMoment';
+import { usePayoff } from './usePayoff';
 import { CheckIcon, ClockIcon, CrossIcon } from '../ui/Icons';
 
 type GameProps = {
@@ -249,6 +251,11 @@ export function GameComponent({
   });
   const sending = moment === 'locking' || moment === 'revealing';
   const settled = moment === 'won' || moment === 'lost';
+  // The flourish around a result that arrives now. The result's words, in
+  // the status area below, never wait for it.
+  const payoff = usePayoff(moment === 'won' || moment === 'lost' ? moment : undefined);
+  // The lamps on the board's edge.
+  const streak = player ? Number(shownStreak(player, Math.floor(now / 1000))) : undefined;
   const headline: Headline =
     moment === 'cooldown'
       ? // The title holds still while the flaps count down.
@@ -289,7 +296,7 @@ export function GameComponent({
 
   // The tile lit on the still row: the guess waiting to be revealed (its
   // secret; the pick itself is cleared once locked in), or the one just
-  // played.
+  // played, which the row sets against the number that was drawn.
   const stillGuess = revealMode
     ? lookup?.status === 'found'
       ? lookup.secret.guess
@@ -303,6 +310,8 @@ export function GameComponent({
       words={headline.words}
       label={moment === 'cooldown' ? 'Next play in' : 'Daily game'}
       headingRef={headingRef}
+      moment={moment}
+      streak={streak}
       aside={
         chip?.text && (
           <span className={chip.tone === 'ready' ? 'boardChip ready' : 'boardChip'}>
@@ -331,7 +340,11 @@ export function GameComponent({
             ))}
           </div>
         ) : (
-          <IdleTiles lit={stillGuess} />
+          <IdleTiles
+            lit={stillGuess}
+            drawn={revealMode ? undefined : result?.correctNumber}
+            payoff={payoff}
+          />
         )
       }
     >
