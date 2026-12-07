@@ -84,7 +84,7 @@ contract ScoreSystem is Ownable2Step {
     /// @notice A hidden guess was committed in `commitBlock`; the cooldown starts now.
     /// @param player The player who committed.
     /// @param commitHash The committed hash, see `commitHashOf`.
-    /// @param commitBlock The block the commit landed in; its hash seeds the draw.
+    /// @param commitBlock The block the commit landed in; its hash, with the salt and the player, seeds the draw.
     event Committed(address indexed player, bytes32 commitHash, uint256 commitBlock);
     /// @notice A committed guess was revealed and resolved.
     /// @dev Only revealed games emit this, so counting `GamePlayed` logs undercounts losses (#18): an
@@ -135,7 +135,7 @@ contract ScoreSystem is Ownable2Step {
     /// @param firstRevealBlock The first block in which the reveal works.
     error RevealTooEarly(uint256 firstRevealBlock);
     /// @notice The reveal window closed after block `lastRevealBlock`; the commit counts as a loss.
-    /// @param lastRevealBlock The last block in which the reveal worked.
+    /// @param lastRevealBlock The last block in which the reveal was allowed.
     error RevealWindowClosed(uint256 lastRevealBlock);
     /// @notice The guess and salt do not hash to the caller's commit.
     error CommitMismatch();
