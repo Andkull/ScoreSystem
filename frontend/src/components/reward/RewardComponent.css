@@ -116,6 +116,47 @@
     transition: width var(--duration-normal) var(--ease-in-out);
 }
 
+/* Forced colours drop backgrounds, and the shirt's tiles and the progress
+   fill are only backgrounds: without this the plate is empty and so is the
+   bar. They keep their own paint, in system colours: the shirt to earn as
+   outlines, lit tiles in the text colour, the claimed shirt in the
+   highlight colour. */
+@media (forced-colors: active) {
+    .prizePlate {
+        border: var(--line-thin) solid CanvasText;
+    }
+
+    .prizeTile {
+        forced-color-adjust: none;
+        border: var(--line-thin) solid GrayText;
+        background: Canvas;
+    }
+
+    /* As specific as the locked and unlocked rules above, and later. */
+    .prizePlate .prizeTile.on {
+        border-color: CanvasText;
+        background: CanvasText;
+    }
+
+    .prizePlate.claimed .prizeTile.on {
+        border-color: Highlight;
+        background: Highlight;
+    }
+
+    .prizePlate.reveal .prizeTile.on {
+        animation: none;
+    }
+
+    .rewardProgressBar {
+        border: var(--line-thin) solid CanvasText;
+    }
+
+    .rewardProgressBar div {
+        forced-color-adjust: none;
+        background: Highlight;
+    }
+}
+
 /* Only there when the T-shirt can be claimed: full width on a phone. */
 .rewardBottom {
     display: grid;
