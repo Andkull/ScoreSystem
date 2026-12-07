@@ -297,11 +297,13 @@ export function GameComponent({
   // The tile lit on the still row: the guess waiting to be revealed (its
   // secret; the pick itself is cleared once locked in), or the one just
   // played, which the row sets against the number that was drawn.
-  const stillGuess = revealMode
-    ? lookup?.status === 'found'
+  // The result first: the reveal still counts as in flight while the page
+  // refreshes after it.
+  const stillGuess = result
+    ? result.guessedNumber
+    : revealMode && lookup?.status === 'found'
       ? lookup.secret.guess
-      : undefined
-    : result?.guessedNumber;
+      : undefined;
   const showPicker = showControls && !revealMode && !resting;
 
   return (
@@ -327,9 +329,12 @@ export function GameComponent({
            when Lock in guess becomes Reveal guess. */
         showPicker ? (
           <div className='numberButtons' role='group' aria-label='Your guess'>
-            {GUESSES.map((number) => (
+            {GUESSES.map((number, index) => (
               <button
                 key={number.toString()}
+                // The same name as the still row's tile (Board.tsx): to the
+                // 3D scene it is one tile, pressed or not.
+                data-tile={`number-${index}`}
                 className={guess === number ? 'selected' : ''}
                 disabled={!canPick}
                 onClick={() => setGuess(number)}
@@ -342,7 +347,7 @@ export function GameComponent({
         ) : (
           <IdleTiles
             lit={stillGuess}
-            drawn={revealMode ? undefined : result?.correctNumber}
+            drawn={result?.correctNumber}
             payoff={payoff}
           />
         )
