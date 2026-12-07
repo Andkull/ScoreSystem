@@ -94,6 +94,53 @@ describe('RewardComponent transaction lifecycle', () => {
     expectOutcomeFocused(success);
   });
 
+  it('is claimed, with no way to claim again, when the read after the claim fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.mocked(buyTshirt).mockResolvedValue({} as TransactionReceipt);
+    // The player is never refreshed: still unclaimed, still enough points.
+    const onPurchased = vi.fn(async () => {
+      throw new Error('read failed');
+    });
+    render(
+      <RewardComponent
+        address={ADDRESS}
+        player={playerData({ score: 60n })}
+        tshirtCost={50n}
+        onPurchased={onPurchased}
+      />,
+    );
+
+    await userEvent.setup().click(buyButton());
+
+    expect(await screen.findByRole('heading', { name: 'T-shirt claimed' })).toBeInTheDocument();
+    expect(plate()).toHaveAttribute('data-prize', 'claimed');
+    expect(plate()).toHaveClass('reveal');
+    expect(screen.queryByRole('button', { name: /^claim/i })).not.toBeInTheDocument();
+  });
+
+  it('does not replay the reveal for another account that already has the T-shirt', async () => {
+    vi.mocked(buyTshirt).mockResolvedValue({} as TransactionReceipt);
+    const props = { tshirtCost: 50n, onPurchased: async () => {} } as const;
+    const { rerender } = render(
+      <RewardComponent {...props} address={ADDRESS} player={playerData({ score: 60n })} />,
+    );
+    await userEvent.setup().click(buyButton());
+    await screen.findByRole('heading', { name: 'T-shirt claimed' });
+    expect(plate()).toHaveClass('reveal');
+
+    rerender(
+      <RewardComponent
+        {...props}
+        address='0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC'
+        player={playerData({ score: 5n, wonTshirt: true })}
+      />,
+    );
+
+    expect(plate()).toHaveAttribute('data-prize', 'claimed');
+    expect(plate()).not.toHaveClass('reveal');
+  });
+
   it('re-enables the button after a rejected wallet prompt', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.mocked(buyTshirt).mockRejectedValue(userRejection());

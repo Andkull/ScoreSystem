@@ -44,27 +44,31 @@ export function RewardComponent({
   // No button for what can't be done: below the cost the card shows progress
   // only, and once owned the card's title and tick say so. It stays while its own write is in flight or
   // unconfirmed, so focus and the status keep their place.
-  const showButton = eligible || buyTx.pending || buyTx.status.phase === 'unconfirmed';
+  // Not after a confirmed claim, even when the read after it failed and the
+  // player still looks unclaimed: a second claim would only revert.
+  const confirmed = buyTx.status.phase === 'confirmed';
+  const showButton =
+    (eligible && !confirmed) || buyTx.pending || buyTx.status.phase === 'unconfirmed';
 
   // The claim is on the chain: read from the confirmed write as well as from
   // the player, so the prize shows even when the refresh after it failed.
-  const confirmed = buyTx.status.phase === 'confirmed';
   const claimed = owned || confirmed;
   const prize: PrizeState = claimed ? 'claimed' : eligible ? 'unlocked' : 'locked';
 
-  // The reveal plays for a confirmation that arrives while this is mounted,
-  // never for one already there (a remount finds the stored outcome), and
-  // never before: sending is not claiming. Adjusted during render, so it
-  // starts in the same commit as the confirmation.
-  const [wasConfirmed, setWasConfirmed] = useState(confirmed);
+  // The reveal plays for a confirmation that arrives while this account is
+  // on screen: never for one already there (a remount, or another account,
+  // finds a stored outcome), and never before, as sending is not claiming.
+  // Adjusted during render, so it starts in the same commit as the
+  // confirmation.
+  const [seen, setSeen] = useState({ address, confirmed });
   const [reveal, setReveal] = useState(false);
-  if (confirmed !== wasConfirmed) {
-    setWasConfirmed(confirmed);
-    if (confirmed) setReveal(true);
+  if (seen.address !== address || seen.confirmed !== confirmed) {
+    setSeen({ address, confirmed });
+    setReveal(seen.address === address && confirmed);
   }
 
   async function handleBuy() {
-    if (!eligible || busy) return;
+    if (!eligible || busy || confirmed) return;
     await buyTx.run((tx) => buyTshirt(address, tx.onSubmitted), onPurchased);
   }
 
@@ -103,6 +107,7 @@ export function RewardComponent({
           <div
             className='rewardProgressBar'
             role='progressbar'
+            aria-label='Points towards the T-shirt'
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={progressPercent}
