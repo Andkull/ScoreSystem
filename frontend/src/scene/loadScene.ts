@@ -2,4 +2,4 @@
 // react-three-fiber sits behind this dynamic import, so it ships as its own
 // chunk; scripts/check-bundle.mjs fails the build if it leaks into the first
 // load.
-export const loadScene = () => import('./PlaceholderScene');
+export const loadScene = () => import('./BoardScene');

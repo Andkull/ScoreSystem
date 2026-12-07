@@ -1,13 +1,14 @@
 /* Imported from styles/index.css, which fixes the cascade order. Do not import from TSX. */
 
-/* ---------- 3D scene slot (placeholder until the board in #39) ---------- */
+/* ---------- The 3D board (#39) ----------
+   The scene is laid over the board's face, behind its content, and draws
+   the tiles in the DOM tiles' places (src/scene/wall.ts). It takes no space
+   and no pointer: the face is exactly as tall with it as without. */
 
-/* A fixed height, so nothing moves when the scene replaces the still. */
 .sceneSlot {
-    width: min(100%, var(--width-scene));
-    height: var(--size-scene-slot);
-    margin: 0 auto;
-    /* The row never widens the page on a narrow phone. */
+    position: absolute;
+    inset: 0;
+    z-index: -1;
     overflow: hidden;
     pointer-events: none;
 }
@@ -16,18 +17,15 @@
     height: 100%;
 }
 
-.sceneStill {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: var(--space-2);
-    height: 100%;
+/* While the scene draws them, the DOM tiles step aside: unseen, and still
+   there to be focused, pressed and read by the scene. Their own motion
+   stops, so the two never move at once. The class goes the moment the scene
+   does (Board.tsx). */
+.board.sceneLive [data-tile] {
+    opacity: 0;
+    animation: none;
 }
 
-.sceneStillTile {
-    /* Shrinks to fit a narrow viewport rather than spilling out. */
-    flex: 0 1 var(--size-scene-tile-width);
-    height: var(--size-scene-tile-height);
-    border-radius: var(--radius-sm);
-    background: var(--color-board-tile);
+.board.sceneLive .flapGlyph {
+    animation: none;
 }

@@ -14,9 +14,12 @@ import { writeKey } from '../../blockchain/pendingWrites';
 import { useTransaction } from '../../hooks/useTransaction';
 import { WriteGateContext } from '../../hooks/writeGate';
 import { clockWords, formatCooldown, formatDuration } from '../../utils/format';
+import { shownStreak } from '../../utils/streak';
 import { Board, IdleTiles } from '../board/Board';
 import { useHandoffTarget } from '../onboarding/stepFocus';
 import { TxStatus } from '../ui/TxStatus';
+import { gameMoment, type GameMoment } from './gameMoment';
+import { usePayoff } from './usePayoff';
 import { CheckIcon, ClockIcon, CrossIcon } from '../ui/Icons';
 
 type GameProps = {
@@ -37,10 +40,15 @@ const GUESSES = [1n, 2n, 3n];
 
 type Headline = { title: string; words: [string, string] };
 
-// The headlines that don't depend on a result or the clock.
-const STILL_HEADLINES: Record<'sending' | 'allIn' | 'late' | 'pick', Headline> = {
-  sending: { title: 'Hold tight', words: ['HOLD', 'TIGHT'] },
-  allIn: { title: 'All in', words: ['ALL', 'IN'] },
+// The headlines that don't depend on the clock. Both sends say the same:
+// they differ in how the board moves, not in what it says.
+const HOLD_TIGHT: Headline = { title: 'Hold tight', words: ['HOLD', 'TIGHT'] };
+const STILL_HEADLINES: Record<Exclude<GameMoment, 'attract' | 'cooldown'>, Headline> = {
+  locking: HOLD_TIGHT,
+  revealing: HOLD_TIGHT,
+  locked: { title: 'All in', words: ['ALL', 'IN'] },
+  won: { title: 'You won', words: ['YOU', 'WON'] },
+  lost: { title: 'No luck', words: ['NO', 'LUCK'] },
   late: { title: 'Too late', words: ['TOO', 'LATE'] },
   pick: { title: 'Pick one', words: ['PICK', 'ONE'] },
 };
@@ -230,29 +238,29 @@ export function GameComponent({
       ? `Guess: ${revealSecret.guess.toString()}. ${timeLeft} Reveal it from this browser; your guess is only saved here.`
       : `Guess: ${revealSecret.guess.toString()}. Reveal it from this browser before the reveal time runs out; your guess is only saved here.`);
 
-  // What the flaps say, and the same in words for the heading. The result
-  // comes first: it stays up while the cooldown it started already runs.
-  const sending = commitTx.pending || revealTx.pending;
-  const moment = result
-    ? 'result'
-    : sending
-      ? 'sending'
-      : revealable
-        ? 'allIn'
-        : committed && expired && !revealSettling
-          ? 'late'
-          : onCooldown
-            ? 'cooldown'
-            : 'pick';
+  // What the flaps say, and the same in words for the heading.
+  const moment = gameMoment({
+    result,
+    commitPending: commitTx.pending,
+    revealPending: revealTx.pending,
+    revealable,
+    committed,
+    expired,
+    revealSettling,
+    onCooldown,
+  });
+  const sending = moment === 'locking' || moment === 'revealing';
+  const settled = moment === 'won' || moment === 'lost';
+  // The flourish around a result that arrives now. The result's words, in
+  // the status area below, never wait for it.
+  const payoff = usePayoff(moment === 'won' || moment === 'lost' ? moment : undefined);
+  // The lamps on the board's edge.
+  const streak = player ? Number(shownStreak(player, Math.floor(now / 1000))) : undefined;
   const headline: Headline =
-    moment === 'result'
-      ? result?.won
-        ? { title: 'You won', words: ['YOU', 'WON'] }
-        : { title: 'No luck', words: ['NO', 'LUCK'] }
-      : moment === 'cooldown'
-        ? // The title holds still while the flaps count down.
-          { title: 'Next play', words: clockWords(secondsLeft) }
-        : STILL_HEADLINES[moment];
+    moment === 'cooldown'
+      ? // The title holds still while the flaps count down.
+        { title: 'Next play', words: clockWords(secondsLeft) }
+      : STILL_HEADLINES[moment];
 
   // Nothing to do until the cooldown ends: the last result, or just the
   // clock. No button and no tiles to press then, rather than dead ones. Never
@@ -262,7 +270,7 @@ export function GameComponent({
   // cooldown on purpose: its warning refers to them.)
   const resting =
     onCooldown &&
-    (moment === 'cooldown' || moment === 'result') &&
+    (moment === 'cooldown' || settled) &&
     !commitWarning &&
     !commitStale &&
     commitTx.status.phase !== 'unconfirmed' &&
@@ -276,7 +284,7 @@ export function GameComponent({
   // status under the button says which).
   let chip: { text: string; tone?: 'ready'; clock?: true } | undefined;
   if (paused && (revealMode || ready)) chip = { text: 'Paused: wrong network' };
-  else if (moment === 'sending') chip = undefined;
+  else if (sending) chip = undefined;
   else if (revealMode) chip = { text: 'Reveal pending', clock: true };
   else if (canPick) chip = { text: 'Ready to play', tone: 'ready', clock: true };
   else if (onCooldown && moment !== 'cooldown') {
@@ -288,12 +296,14 @@ export function GameComponent({
 
   // The tile lit on the still row: the guess waiting to be revealed (its
   // secret; the pick itself is cleared once locked in), or the one just
-  // played.
-  const stillGuess = revealMode
-    ? lookup?.status === 'found'
+  // played, which the row sets against the number that was drawn.
+  // The result first: the reveal still counts as in flight while the page
+  // refreshes after it.
+  const stillGuess = result
+    ? result.guessedNumber
+    : revealMode && lookup?.status === 'found'
       ? lookup.secret.guess
-      : undefined
-    : result?.guessedNumber;
+      : undefined;
   const showPicker = showControls && !revealMode && !resting;
 
   return (
@@ -302,6 +312,8 @@ export function GameComponent({
       words={headline.words}
       label={moment === 'cooldown' ? 'Next play in' : 'Daily game'}
       headingRef={headingRef}
+      moment={moment}
+      streak={streak}
       aside={
         chip?.text && (
           <span className={chip.tone === 'ready' ? 'boardChip ready' : 'boardChip'}>
@@ -317,9 +329,12 @@ export function GameComponent({
            when Lock in guess becomes Reveal guess. */
         showPicker ? (
           <div className='numberButtons' role='group' aria-label='Your guess'>
-            {GUESSES.map((number) => (
+            {GUESSES.map((number, index) => (
               <button
                 key={number.toString()}
+                // The same name as the still row's tile (Board.tsx): to the
+                // 3D scene it is one tile, pressed or not.
+                data-tile={`number-${index}`}
                 className={guess === number ? 'selected' : ''}
                 disabled={!canPick}
                 onClick={() => setGuess(number)}
@@ -330,7 +345,11 @@ export function GameComponent({
             ))}
           </div>
         ) : (
-          <IdleTiles lit={stillGuess} />
+          <IdleTiles
+            lit={stillGuess}
+            drawn={result?.correctNumber}
+            playing={payoff !== undefined}
+          />
         )
       }
     >

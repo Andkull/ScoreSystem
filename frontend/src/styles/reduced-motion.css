@@ -1,13 +1,19 @@
 @media (prefers-reduced-motion: reduce) {
+    /* Durations are cut, and delays with them: a staggered animation would
+       otherwise wait, unseen, in its first frame. */
     *,
     *::before,
     *::after {
         animation-duration: 0.01ms !important;
+        animation-delay: 0s !important;
         transition-duration: 0.01ms !important;
+        transition-delay: 0s !important;
     }
 
-    /* An endless animation cut to 0.01ms flickers: hold the ring still. */
-    .spinner {
+    /* An endless animation cut to 0.01ms flickers: hold the ring still, and
+       the flaps on their letters while a reveal is on its way. */
+    .spinner,
+    .board.spinning .flapGlyph {
         animation: none;
     }
 }

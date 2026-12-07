@@ -10,6 +10,9 @@ export type SceneTier = Exclude<QualityTier, 'still'>;
 export type TierInputs = {
   reducedMotion: boolean;
   webgl: boolean;
+  // The person's own colours are forced on the page (Windows contrast
+  // themes): a canvas would ignore them.
+  forcedColors: boolean;
   coarsePointer: boolean;
   narrowViewport: boolean;
   // Chrome-only, in GB, capped at 8; undefined elsewhere.
@@ -23,7 +26,7 @@ const LOW_CORES = 4;
 
 export function pickTier(inputs: TierInputs): QualityTier {
   // The person's setting wins over anything the device could do.
-  if (inputs.reducedMotion || !inputs.webgl) return 'still';
+  if (inputs.reducedMotion || inputs.forcedColors || !inputs.webgl) return 'still';
 
   const lowPowered =
     (inputs.deviceMemory !== undefined && inputs.deviceMemory <= LOW_MEMORY_GB) ||
