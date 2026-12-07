@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { isAddressEqual, type Address } from 'viem';
+import { isAddressEqual, zeroHash, type Address } from 'viem';
 import { anvil } from 'viem/chains';
 import { chainConfig } from '../../blockchain/chainConfig';
 import { registerPlayer } from '../../blockchain/contractFunctions';
@@ -8,7 +8,7 @@ import { useGameConfig } from '../../hooks/useGameConfig';
 import { useLiveUpdates } from '../../hooks/useLiveUpdates';
 import type { NetworkState } from '../../hooks/useNetwork';
 import { usePlayerData } from '../../hooks/usePlayerData';
-import { writeKey } from '../../blockchain/pendingWrites';
+import { dismissOutcome, writeKey } from '../../blockchain/pendingWrites';
 import { useTransaction } from '../../hooks/useTransaction';
 import { AdminComponent } from '../admin/AdminComponent';
 import { Rules, Standing } from '../bento/Bento';
@@ -200,6 +200,19 @@ export function BodyComponent({
   // drop a half-typed grant. Its button is in the secondary skin.
   const showTransfer = playing && hadPoints;
   const adminConfig = isAdmin ? config : undefined;
+
+  // "You're registered" belongs to the way in: once the player has a guess
+  // committed or a game played, it would only talk over the game's own
+  // status. A no-op when there is no settled outcome to dismiss.
+  const started = Boolean(
+    player && (player.commitHash !== zeroHash || player.lastPlayed > 0n),
+  );
+  // What registerTx.reset does, through the stable module function, so the
+  // effect runs only as `started` flips.
+  useEffect(() => {
+    const key = writeKey(address, 'register');
+    if (started && key) dismissOutcome(key);
+  }, [started, address]);
 
   async function handleRegister() {
     // Busy: the button is aria-disabled (not disabled) so it keeps focus.

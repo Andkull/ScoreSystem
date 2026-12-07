@@ -640,4 +640,33 @@ describe('BodyComponent game-first layout', () => {
     expect(screen.getByTestId('game-card')).toBeInTheDocument();
     expect(document.querySelector('.txStatus')).toBe(status);
   });
+
+  it('clears the register outcome once the player has started a game', async () => {
+    const registered = playerData();
+    const refresh = vi.fn(async () => {
+      vi.mocked(usePlayerData).mockReturnValue({ latestBlock: undefined, player: registered, error: undefined, refresh });
+    });
+    vi.mocked(usePlayerData).mockReturnValue({
+      latestBlock: undefined,
+      player: { ...registered, registered: false },
+      error: undefined,
+      refresh,
+    });
+    vi.mocked(registerPlayer).mockResolvedValue({} as TransactionReceipt);
+    const { rerender } = render(<Body address={PLAYER} />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Register to play' }));
+    await screen.findByText("You're registered. Pick a number to play.");
+
+    // A guess is committed: the chain now holds a commit for the player.
+    vi.mocked(usePlayerData).mockReturnValue({
+      latestBlock: undefined,
+      player: { ...registered, commitHash: `0x${'ab'.repeat(32)}` },
+      error: undefined,
+      refresh,
+    });
+    rerender(<Body address={PLAYER} />);
+
+    expect(screen.queryByText("You're registered. Pick a number to play.")).not.toBeInTheDocument();
+  });
 });
