@@ -943,6 +943,50 @@ contract ScoreSystemTest is Test {
         game.reveal(otherGuess, otherSalt);
     }
 
+    /// Any committed guess outside 1..3 is refused at reveal, pays nothing, and leaves the commit pending
+    /// (it can only expire as a loss).
+    function testFuzz_RevertIfGuessOutOfRange(uint256 guess, bytes32 salt) public {
+        vm.assume(guess < 1 || guess > 3);
+        _registerWithPoints(user1, 0);
+        uint256 commitBlock = _commit(user1, guess, salt);
+        vm.roll(commitBlock + 1);
+
+        vm.prank(user1);
+        vm.expectRevert(abi.encodeWithSelector(ScoreSystem.InvalidGuess.selector, guess));
+        game.reveal(guess, salt);
+
+        ScoreSystem.PlayerView memory p = game.getPlayerData(user1);
+        assertEq(p.score, 0);
+        assertEq(p.commitBlock, commitBlock);
+    }
+
+    /// A commit copied from another player is useless: the hash binds the committer, so the copier
+    /// can't reveal it even with the original player's guess and salt.
+    function testFuzz_RevertIfCopiedCommitRevealed(uint256 guess, bytes32 salt) public {
+        guess = bound(guess, 1, 3);
+        _registerWithPoints(user1, 0);
+        _registerWithPoints(user2, 0);
+        bytes32 victimHash = _hash(guess, salt, user1);
+        vm.prank(user2);
+        game.commit(victimHash);
+        vm.roll(block.number + 1);
+
+        vm.prank(user2);
+        vm.expectRevert(ScoreSystem.CommitMismatch.selector);
+        game.reveal(guess, salt);
+    }
+
+    /// A win adds exactly WIN_REWARD to whatever the player already holds; a loss leaves it unchanged.
+    function testFuzz_RevealRewardOnAnyBalance(uint256 balance, uint256 guess, bool win) public {
+        balance = bound(balance, 0, 1_000);
+        guess = bound(guess, 1, 3);
+        _registerWithPoints(user1, balance);
+
+        _play(user1, guess, win);
+
+        assertEq(game.getPlayerData(user1).score, balance + (win ? game.WIN_REWARD() : 0));
+    }
+
     // --- Unrevealed commits count as a loss ---
 
     function test_ExpiredCommitIsLossOnNextCommit() public {
