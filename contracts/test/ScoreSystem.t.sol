@@ -943,8 +943,7 @@ contract ScoreSystemTest is Test {
         game.reveal(otherGuess, otherSalt);
     }
 
-    /// Any committed guess outside 1..3 is refused at reveal, pays nothing, and leaves the commit pending
-    /// (it can only expire as a loss).
+    /// Any committed guess outside 1..3 is refused at reveal, so the commit can only expire as a loss.
     function testFuzz_RevertIfGuessOutOfRange(uint256 guess, bytes32 salt) public {
         vm.assume(guess < 1 || guess > 3);
         _registerWithPoints(user1, 0);
@@ -955,9 +954,10 @@ contract ScoreSystemTest is Test {
         vm.expectRevert(abi.encodeWithSelector(ScoreSystem.InvalidGuess.selector, guess));
         game.reveal(guess, salt);
 
+        vm.roll(commitBlock + game.REVEAL_WINDOW() + 1);
         ScoreSystem.PlayerView memory p = game.getPlayerData(user1);
+        assertTrue(p.commitExpired);
         assertEq(p.score, 0);
-        assertEq(p.commitBlock, commitBlock);
     }
 
     /// A commit copied from another player is useless: the hash binds the committer, so the copier
@@ -976,7 +976,8 @@ contract ScoreSystemTest is Test {
         game.reveal(guess, salt);
     }
 
-    /// A win adds exactly WIN_REWARD to whatever the player already holds; a loss leaves it unchanged.
+    /// A win adds exactly WIN_REWARD to any reachable balance (bounded only to keep the grant loop short);
+    /// a loss leaves it unchanged.
     function testFuzz_RevealRewardOnAnyBalance(uint256 balance, uint256 guess, bool win) public {
         balance = bound(balance, 0, 1_000);
         guess = bound(guess, 1, 3);
