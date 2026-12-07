@@ -8,13 +8,13 @@ The redesign adds a real-time 3D scene and three animation libraries. This is wh
 |---|---|---|---|
 | JavaScript a first visit downloads | 250 kB gzip | 183.1 kB | Every build |
 | 3D code in that first download | none | none | Every build |
-| The lazy 3D chunks | 280 kB gzip | 247.5 kB | Every build |
+| The lazy 3D chunks | 280 kB gzip | 247.7 kB | Every build |
 | Frame rate with the scene running | 60 fps on a normal laptop | about 52 fps averaged from page load in headless Chrome on the development laptop; not measured on other machines | By hand, in a browser |
 
 Sizes are gzip, in kB of 1000 bytes. The check compresses with Node's default gzip level, so its figures run about 1% under the ones Vite prints.
 
 - **First load: 250 kB.** Before the redesign it was 181 kB, most of it viem. The headroom is for GSAP, Motion and Lenis, which arrive in the first load with the motion system (#40). Re-measure then and tighten.
-- **3D: 280 kB.** react-three-fiber uses the whole of three, so it does not tree-shake. The board scene (#39) measures 247.5 kB, nearly all of it three and react-three-fiber: the scene's own code is about 5 kB. It uses no drei (its glyphs are drawn on a 2D canvas instead of with drei's `Text`). drei is installed but not imported: add its helpers one at a time and watch this number.
+- **3D: 280 kB.** react-three-fiber uses the whole of three, so it does not tree-shake. The board scene (#39) measures 247.7 kB, nearly all of it three and react-three-fiber: the scene's own code is about 5 kB. It uses no drei (its glyphs are drawn on a 2D canvas instead of with drei's `Text`). drei is installed but not imported: add its helpers one at a time and watch this number.
 
 The budgets live in [`frontend/perf-budget.json`](../../frontend/perf-budget.json).
 
