@@ -6,7 +6,7 @@ The redesign adds a real-time 3D scene and three animation libraries. This is wh
 
 | What | Budget | Measured (2026-12-07) | Checked |
 |---|---|---|---|
-| JavaScript a first visit downloads | 250 kB gzip | 183.1 kB | Every build |
+| JavaScript a first visit downloads | 250 kB gzip | 183.6 kB | Every build |
 | 3D code in that first download | none | none | Every build |
 | The lazy 3D chunks | 280 kB gzip | 247.7 kB | Every build |
 | Frame rate with the scene running | 60 fps on a normal laptop | about 52 fps averaged from page load in headless Chrome on the development laptop; not measured on other machines | By hand, in a browser |

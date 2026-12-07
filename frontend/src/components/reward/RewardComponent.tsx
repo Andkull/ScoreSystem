@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { Address } from 'viem';
 import { buyTshirt, type PlayerData } from '../../blockchain/contractFunctions';
 import { writeKey } from '../../blockchain/pendingWrites';
@@ -5,6 +6,7 @@ import { useTransaction } from '../../hooks/useTransaction';
 import { CardHeading } from '../ui/CardHeading';
 import { CheckIcon, ShirtIcon } from '../ui/Icons';
 import { TxStatus } from '../ui/TxStatus';
+import { PrizeTiles, type PrizeState } from './PrizeTiles';
 
 type RewardProps = {
   address?: Address;
@@ -42,28 +44,55 @@ export function RewardComponent({
   // No button for what can't be done: below the cost the card shows progress
   // only, and once owned the card's title and tick say so. It stays while its own write is in flight or
   // unconfirmed, so focus and the status keep their place.
-  const showButton = eligible || buyTx.pending || buyTx.status.phase === 'unconfirmed';
+  // Not after a confirmed claim, even when the read after it failed and the
+  // player still looks unclaimed: a second claim would only revert.
+  const confirmed = buyTx.status.phase === 'confirmed';
+  const showButton =
+    (eligible && !confirmed) || buyTx.pending || buyTx.status.phase === 'unconfirmed';
+
+  // The claim is on the chain: read from the confirmed write as well as from
+  // the player, so the prize shows even when the refresh after it failed.
+  const claimed = owned || confirmed;
+  const prize: PrizeState = claimed ? 'claimed' : eligible ? 'unlocked' : 'locked';
+
+  // The reveal plays for a confirmation that arrives while this account is
+  // on screen: never for one already there (a remount, or another account,
+  // finds a stored outcome), and never before, as sending is not claiming.
+  // Adjusted during render, so it starts in the same commit as the
+  // confirmation.
+  const [seen, setSeen] = useState({ address, confirmed });
+  const [reveal, setReveal] = useState(false);
+  if (seen.address !== address || seen.confirmed !== confirmed) {
+    setSeen({ address, confirmed });
+    setReveal(seen.address === address && confirmed);
+  }
 
   async function handleBuy() {
-    if (!eligible || busy) return;
+    if (!eligible || busy || confirmed) return;
     await buyTx.run((tx) => buyTshirt(address, tx.onSubmitted), onPurchased);
   }
 
   return (
-    <div className={`card rewardCard ${owned ? 'owned' : ''}`}>
+    <div className={`card rewardCard ${claimed ? 'owned' : ''}`}>
       <CardHeading
-        icon={owned ? <CheckIcon /> : <ShirtIcon />}
+        icon={claimed ? <CheckIcon /> : <ShirtIcon />}
         label='REWARD'
-        title={owned ? 'T-shirt claimed' : 'Claim a T-shirt'}
+        title={claimed ? 'T-shirt claimed' : eligible ? 'T-shirt unlocked' : 'Claim a T-shirt'}
       />
 
       <p className='description'>
-        {owned
+        {claimed
           ? 'The T-shirt is yours. Thanks for playing!'
-          : `Claim the T-shirt for ${costText} points.`}
+          : eligible
+            ? `You have the points. Claim the T-shirt for ${costText} of them.`
+            : `Claim the T-shirt for ${costText} points.`}
       </p>
 
-      {registered && !owned && tshirtCost !== undefined && (
+      {registered && (
+        <PrizeTiles state={prize} progress={progressPercent / 100} reveal={reveal} />
+      )}
+
+      {registered && !claimed && tshirtCost !== undefined && (
         <div className='rewardProgress'>
           <div className='rewardProgressHeader'>
             <span>
@@ -72,12 +101,13 @@ export function RewardComponent({
             <span>
               {pointsNeeded > 0n
                 ? `${pointsNeeded.toString()} to go`
-                : 'Ready to claim'}
+                : 'Unlocked'}
             </span>
           </div>
           <div
             className='rewardProgressBar'
             role='progressbar'
+            aria-label='Points towards the T-shirt'
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={progressPercent}
