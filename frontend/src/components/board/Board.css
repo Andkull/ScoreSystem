@@ -13,6 +13,9 @@
 
 .boardFace {
     position: relative;
+    /* The 3D scene's slot sits behind the content, in front of this dark
+       background (scene.css). */
+    isolation: isolate;
     display: grid;
     gap: var(--space-4);
     padding: var(--space-4);

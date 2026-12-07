@@ -5,6 +5,7 @@ import { pickTier, type TierInputs } from './qualityTier';
 const laptop: TierInputs = {
   reducedMotion: false,
   webgl: true,
+  forcedColors: false,
   coarsePointer: false,
   narrowViewport: false,
   deviceMemory: 8,
@@ -12,6 +13,10 @@ const laptop: TierInputs = {
 };
 
 describe('pickTier', () => {
+  it('gives forced colours the still, whatever the device can do', () => {
+    expect(pickTier({ ...laptop, forcedColors: true })).toBe('still');
+  });
+
   it('gives a capable desktop the full scene', () => {
     expect(pickTier(laptop)).toBe('full');
   });

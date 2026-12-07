@@ -1,4 +1,5 @@
-import type { CSSProperties, ReactNode, Ref } from 'react';
+import { useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
+import { SceneMount } from '../../scene/SceneMount';
 import type { GameMoment } from '../game/gameMoment';
 import type { Outcome } from '../game/usePayoff';
 
@@ -69,10 +70,16 @@ export function Board({
   moment = 'attract',
   streak,
 }: BoardProps) {
-  const momentClass = MOMENT_CLASS[moment];
+  const faceRef = useRef<HTMLDivElement>(null);
+  // The 3D scene is drawing the tiles: the DOM ones step aside (they keep
+  // their place, their focus and their clicks). False again the moment the
+  // scene stops, for whatever reason.
+  const [sceneLive, setSceneLive] = useState(false);
+  const classes = ['board', MOMENT_CLASS[moment], sceneLive && 'sceneLive'].filter(Boolean);
   return (
-    <section className={momentClass ? `board ${momentClass}` : 'board'} aria-labelledby='board-title'>
-      <div className='boardFace'>
+    <section className={classes.join(' ')} aria-labelledby='board-title'>
+      <div className='boardFace' ref={faceRef}>
+        <SceneMount face={faceRef} onLive={setSceneLive} />
         {/* Decoration: the standing card under the board says the streak in
             words. On the face's edge, so the board's height never changes. */}
         {streak !== undefined && (

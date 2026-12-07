@@ -115,11 +115,7 @@
     --size-control-sm: 2.25rem;
     --size-icon-box: 2.375rem;
     --size-dot: 0.4375rem;
-    --size-scene-slot: 7.5rem;
-    --size-scene-tile-width: 2.125rem;
-    --size-scene-tile-height: 3rem;
     --width-page: 72.5rem;
-    --width-scene: 45rem;
     --width-min: 20rem;
     /* Added with the re-skin (#24): three widths the old layout fixed in px. */
     /* The measure of running copy: hero text, banner text. */
